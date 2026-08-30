@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../app_data.dart';
+import '../ad_manager.dart';
 import '../widgets/glass_card.dart';
 import 'tool_collection_screen.dart';
 
@@ -56,12 +57,16 @@ class _ToolSyncProgressScreenState extends State<ToolSyncProgressScreen>
     _progressController.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
         // Automatically proceed to the Tool Collection Screen
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ToolCollectionScreen(tool: widget.tool),
-          ),
-        );
+        AdManager.showAdWithCallback(context, () {
+          if (mounted) {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ToolCollectionScreen(tool: widget.tool),
+              ),
+            );
+          }
+        });
       }
     });
 

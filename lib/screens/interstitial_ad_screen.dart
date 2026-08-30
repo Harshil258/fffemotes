@@ -51,11 +51,13 @@ class _InterstitialAdScreenState extends State<InterstitialAdScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // ignore: deprecated_member_use
-    return WillPopScope(
-      onWillPop: () async {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
         final now = DateTime.now();
-        if (_lastBackPressTime == null || now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
+        if (_lastBackPressTime == null ||
+            now.difference(_lastBackPressTime!) > const Duration(seconds: 2)) {
           _lastBackPressTime = now;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -63,9 +65,9 @@ class _InterstitialAdScreenState extends State<InterstitialAdScreen> {
               duration: Duration(seconds: 2),
             ),
           );
-          return false;
+        } else {
+          Navigator.of(context).pop();
         }
-        return true;
       },
       child: Scaffold(
         backgroundColor: AppColors.bgDark,
@@ -79,43 +81,10 @@ class _InterstitialAdScreenState extends State<InterstitialAdScreen> {
               if (_isLoading)
                 const Center(
                   child: CircularProgressIndicator(
-                    valueColor: AlwaysStoppedAnimation<Color>(AppColors.accentCyan),
+                    valueColor:
+                        AlwaysStoppedAnimation<Color>(AppColors.accentCyan),
                   ),
                 ),
-
-              // ── Floating Action Bar (Top Right) ──
-              Positioned(
-                top: 16,
-                right: 16,
-                child: GestureDetector(
-                  key: const ValueKey('close_btn'),
-                  onTap: () => Navigator.of(context).pop(),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.7),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppColors.accentRed,
-                        width: 1.5,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.accentRed.withValues(alpha: 0.3),
-                          blurRadius: 8,
-                          spreadRadius: 1,
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.close_rounded,
-                      color: AppColors.accentRed,
-                      size: 24,
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
+import '../ad_manager.dart';
 import 'home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -31,9 +32,13 @@ class _SplashScreenState extends State<SplashScreen>
     // Auto-navigate after 3 seconds
     Future.delayed(const Duration(seconds: 3), () {
       if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-        );
+        AdManager.showAdWithCallback(context, () {
+          if (mounted) {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(builder: (_) => const HomeScreen()),
+            );
+          }
+        });
       }
     });
   }
