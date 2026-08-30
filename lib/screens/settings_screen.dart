@@ -393,7 +393,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _launchPrivacyPolicy(BuildContext context) async {
-    final url = AdManager.privacyPolicyUrl;
+    String url = AdManager.privacyPolicyUrl.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      url = 'https://$url';
+    }
     try {
       await custom_tabs.launchUrl(
         Uri.parse(url),
