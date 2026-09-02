@@ -24,7 +24,7 @@ class FFEmotesApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'FF SKINs Pro',
+      title: 'FF Skin Emotes',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.darkTheme,
       home: const SplashScreen(),

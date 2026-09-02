@@ -151,7 +151,7 @@ class _SplashScreenState extends State<SplashScreen>
 
                 // ── Title ──
                 const Text(
-                  'FF EMOTES PRO',
+                  'FF SKIN EMOTES',
                   style: AppTextStyles.heroTitle,
                 ),
 
