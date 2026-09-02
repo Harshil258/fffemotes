@@ -29,7 +29,7 @@ class AdManager {
         'ad_interval': 1,
         'ad_link': 'www.google.com',
         'privacy_policy_url': 'https://www.google.com',
-        'admob_interstitial_id': 'ca-app-pub-3940256099942544/1033173712',
+        'admob_interstitial_id': '',
       });
 
       // Fetch latest values from the cloud
@@ -78,24 +78,28 @@ class AdManager {
     return "https://www.google.com"; // Fallback default
   }
 
-  /// Get AdMob Interstitial Ad Unit ID
+  /// Get AdMob Interstitial Ad Unit ID (returns empty string if not configured)
   static String get admobInterstitialId {
     if (_firebaseInitialized) {
       try {
-        final val = FirebaseRemoteConfig.instance.getString('admob_interstitial_id');
-        if (val.isNotEmpty) return val;
+        final val = FirebaseRemoteConfig.instance.getString('admob_interstitial_id').trim();
+        return val;
       } catch (e) {
         debugPrint("Error reading admob_interstitial_id from Remote Config: $e");
       }
     }
-    return "ca-app-pub-3940256099942544/1033173712"; // Standard Google Test Ad Unit ID
+    return "";
   }
 
-  /// Preload AdMob Interstitial Ad
+  /// Preload AdMob Interstitial Ad if ID is provided
   static void loadInterstitialAd() {
+    final adUnitId = admobInterstitialId.trim();
+    if (adUnitId.isEmpty) {
+      debugPrint("AdManager: admob_interstitial_id is empty, skipping AdMob load.");
+      return;
+    }
     if (_isAdLoading || _interstitialAd != null) return;
     _isAdLoading = true;
-    final adUnitId = admobInterstitialId;
     debugPrint("AdManager: Loading AdMob Interstitial Ad: $adUnitId");
 
     InterstitialAd.load(
@@ -118,6 +122,13 @@ class AdManager {
 
   /// Show AdMob Interstitial Ad with callback on completion
   static void _showAdMobInterstitial(VoidCallback onComplete) {
+    final adUnitId = admobInterstitialId.trim();
+    if (adUnitId.isEmpty) {
+      debugPrint("AdManager: admob_interstitial_id is empty, skipping AdMob interstitial ad.");
+      onComplete();
+      return;
+    }
+
     if (_interstitialAd != null) {
       debugPrint("AdManager: Displaying AdMob Interstitial Ad...");
       _interstitialAd!.fullScreenContentCallback = FullScreenContentCallback(
@@ -170,7 +181,7 @@ class AdManager {
         ),
       ).then((_) {
         debugPrint("AdManager: 2nd Webview closed, triggering AdMob Interstitial Ad");
-        // Show AdMob Interstitial Ad
+        // Show AdMob Interstitial Ad (skipped if admob_interstitial_id is empty)
         _showAdMobInterstitial(onProceed);
       });
     });
