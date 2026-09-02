@@ -79,12 +79,13 @@ jobs:
       - name: Determine Release Version
         id: version
         run: |
+          APP_VERSION=$(grep '^version: ' pubspec.yaml | sed 's/version: //' | cut -d'+' -f1 | tr -d '\r\n ')
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG_NAME="${{ github.ref_name }}"
             RELEASE_NAME="FFFEmotes $TAG_NAME"
           else
-            TAG_NAME="v1.0.0-build-${{ github.run_number }}"
-            RELEASE_NAME="FFFEmotes Build v1.0.0 (Build #${{ github.run_number }})"
+            TAG_NAME="v${APP_VERSION}-build-${{ github.run_number }}"
+            RELEASE_NAME="FFFEmotes v${APP_VERSION} (Build #${{ github.run_number }})"
           fi
           echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
           echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
