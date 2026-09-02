@@ -3,6 +3,7 @@ import '../app_theme.dart';
 import '../app_data.dart';
 import '../ad_manager.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/app_banner_ad.dart';
 import 'tool_collection_screen.dart';
 
 class ToolSyncProgressScreen extends StatefulWidget {
@@ -212,7 +213,16 @@ class _ToolSyncProgressScreenState extends State<ToolSyncProgressScreen>
                     ),
                   ),
 
-                  const Spacer(),
+                    const SizedBox(height: 20),
+
+                    // ── Banner Ad ──
+                    AppBannerAd(
+                      height: 85,
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      borderColor: accentColor.withValues(alpha: 0.35),
+                    ),
+
+                    const Spacer(),
 
                   // Subtext
                   Text(

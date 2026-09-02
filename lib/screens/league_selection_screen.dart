@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../app_data.dart';
+import '../widgets/app_banner_ad.dart';
 import 'emote_collection_screen.dart';
 import '../ad_manager.dart';
 
@@ -84,7 +85,17 @@ class LeagueSelectionScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 16),
+
+                // ── Banner Ad ──
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 20),
+                  child: AppBannerAd(
+                    height: 85,
+                    margin: EdgeInsets.symmetric(vertical: 6),
+                  ),
+                ),
+                const SizedBox(height: 12),
 
                 // ── Target Division header ────────────────────────────
                 Padding(

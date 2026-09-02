@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../app_data.dart';
 import '../ad_manager.dart';
+import '../widgets/app_banner_ad.dart';
 import 'tool_preview_screen.dart';
 
 class ToolCollectionScreen extends StatefulWidget {
@@ -138,7 +139,17 @@ class _ToolCollectionScreenState extends State<ToolCollectionScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+
+          // ── Banner Ad ──
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: AppBannerAd(
+              height: 80,
+              margin: EdgeInsets.only(bottom: 10),
+              borderColor: AppColors.borderPink,
+            ),
+          ),
 
           // ── Grid list ──
           Expanded(

@@ -3,6 +3,7 @@ import '../app_theme.dart';
 import '../app_data.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/neon_button.dart';
+import '../widgets/app_banner_ad.dart';
 import 'tool_protocol_screen.dart';
 import '../ad_manager.dart';
 
@@ -122,7 +123,16 @@ class ToolEvolutionScreen extends StatelessWidget {
                       ),
                     ),
 
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 14),
+
+                    // ── Banner Ad ──
+                    AppBannerAd(
+                      height: 85,
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      borderColor: accentColor.withValues(alpha: 0.35),
+                    ),
+
+                    const SizedBox(height: 14),
 
                     // Section Title
                     Row(

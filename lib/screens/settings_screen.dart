@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_custom_tabs/flutter_custom_tabs.dart' as custom_tabs;
 import '../app_theme.dart';
+import '../app_data.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/neon_button.dart';
+import '../widgets/app_banner_ad.dart';
 import '../ad_manager.dart';
+import 'language_selection_screen.dart';
+import 'how_to_use_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -70,6 +74,219 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // ── Section: LANGUAGE PREFERENCE ────────────────────────────
+            Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 18,
+                  decoration: const BoxDecoration(
+                    color: AppColors.accentGold,
+                    borderRadius: BorderRadius.all(Radius.circular(2)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'LANGUAGE PREFERENCE',
+                  style: AppTextStyles.sectionTitle.copyWith(letterSpacing: 2),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            GestureDetector(
+              onTap: () async {
+                final result = await Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        const LanguageSelectionScreen(isFromSettings: true),
+                  ),
+                );
+                if (result != null) {
+                  setState(() {});
+                }
+              },
+              child: GlassCard(
+                borderColor: AppColors.accentGold.withValues(alpha: 0.3),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.accentGold.withValues(alpha: 0.15),
+                        border: Border.all(
+                          color: AppColors.accentGold.withValues(alpha: 0.4),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          AppData.selectedLanguage.symbol,
+                          style: const TextStyle(
+                            color: AppColors.accentGold,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'INTERFACE LANGUAGE',
+                            style: AppTextStyles.label.copyWith(
+                              color: AppColors.accentGold,
+                              letterSpacing: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${AppData.selectedLanguage.nativeName} (${AppData.selectedLanguage.name})',
+                            style: AppTextStyles.cardTitle.copyWith(
+                              fontSize: 14,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            AppData.selectedLanguage.region,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textMuted.withValues(alpha: 0.8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.accentGold.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppColors.accentGold.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'CHANGE',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.accentGold,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 14,
+                            color: AppColors.accentGold,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+
+            // ── Section: USER GUIDE & TUTORIAL ─────────────────────────
+            Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 18,
+                  decoration: const BoxDecoration(
+                    color: AppColors.accentCyan,
+                    borderRadius: BorderRadius.all(Radius.circular(2)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'TERMINAL MANUAL',
+                  style: AppTextStyles.sectionTitle.copyWith(letterSpacing: 2),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            GestureDetector(
+              onTap: () {
+                AdManager.showAdWithCallback(context, () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const HowToUseScreen(isFromSettings: true),
+                    ),
+                  );
+                });
+              },
+              child: GlassCard(
+                borderColor: AppColors.borderCyan.withValues(alpha: 0.3),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.accentCyan.withValues(alpha: 0.15),
+                        border: Border.all(
+                          color: AppColors.accentCyan.withValues(alpha: 0.4),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.menu_book_rounded,
+                        color: AppColors.accentCyan,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'HOW TO USE GUIDE',
+                            style: AppTextStyles.cardTitle.copyWith(
+                              fontSize: 14,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            'Step-by-step walkthrough to unlock emotes & sync UID.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.accentCyan,
+                      size: 20,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+
             // ── Section: TELEMETRY SYNC ──────────────────────────────────
             Row(
               children: [
@@ -197,7 +414,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+
+            // ── Banner Ad ──
+            const AppBannerAd(
+              height: 85,
+              margin: EdgeInsets.symmetric(vertical: 4),
+            ),
+            const SizedBox(height: 16),
 
             // ── Section: HARDWARE STATS ──────────────────────────────────
             Row(

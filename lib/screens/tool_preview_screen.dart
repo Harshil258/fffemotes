@@ -3,6 +3,7 @@ import '../app_theme.dart';
 import '../app_data.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/neon_button.dart';
+import '../widgets/app_banner_ad.dart';
 import 'tool_complete_screen.dart';
 import '../ad_manager.dart';
 
@@ -232,7 +233,16 @@ class _ToolPreviewScreenState extends State<ToolPreviewScreen>
                       ),
                     ),
 
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 16),
+
+                    // ── Banner Ad ──
+                    AppBannerAd(
+                      height: 90,
+                      margin: const EdgeInsets.symmetric(vertical: 6),
+                      borderColor: accentColor.withValues(alpha: 0.35),
+                    ),
+
+                    const SizedBox(height: 16),
 
                     // Related items header
                     Row(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../app_data.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/app_banner_ad.dart';
 import 'tool_sync_progress_screen.dart';
 import '../ad_manager.dart';
 
@@ -65,6 +66,16 @@ class ToolServerScreen extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ),
+
+            // ── Banner Ad ──
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: AppBannerAd(
+                height: 85,
+                margin: const EdgeInsets.symmetric(vertical: 6),
+                borderColor: accentColor.withValues(alpha: 0.35),
               ),
             ),
 

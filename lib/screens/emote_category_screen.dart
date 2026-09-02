@@ -3,6 +3,7 @@ import '../app_theme.dart';
 import '../app_data.dart';
 import '../ad_manager.dart';
 import '../widgets/emote_grid_card.dart';
+import '../widgets/app_banner_ad.dart';
 import 'emote_detail_screen.dart';
 
 class EmoteCategoryScreen extends StatelessWidget {
@@ -104,31 +105,80 @@ class EmoteCategoryScreen extends StatelessWidget {
 
             const SizedBox(height: 20),
 
-            // ── 2-column Grid ──
+            // ── 2-column Grid with interleaved Banners ──
             Expanded(
-              child: GridView.builder(
-                itemCount: category.emotes.length,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  mainAxisSpacing: 14,
-                  crossAxisSpacing: 14,
-                  childAspectRatio: 0.82,
-                ),
-                itemBuilder: (context, i) {
-                  final emote = category.emotes[i];
-                  return EmoteGridCard(
-                    emote: emote,
-                    colorTheme: CardColorTheme.forIndex(i),
-                    onTap: () {
-                      AdManager.showAdWithCallback(context, () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => EmoteDetailScreen(emote: emote),
+              child: ListView.builder(
+                physics: const BouncingScrollPhysics(),
+                itemCount: (category.emotes.length / 2).ceil(),
+                itemBuilder: (context, rowIndex) {
+                  final firstIndex = rowIndex * 2;
+                  final secondIndex = firstIndex + 1;
+                  final hasSecond = secondIndex < category.emotes.length;
+
+                  final firstEmote = category.emotes[firstIndex];
+                  final secondEmote =
+                      hasSecond ? category.emotes[secondIndex] : null;
+
+                  return Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: AspectRatio(
+                              aspectRatio: 0.82,
+                              child: EmoteGridCard(
+                                emote: firstEmote,
+                                colorTheme: CardColorTheme.forIndex(firstIndex),
+                                onTap: () {
+                                  AdManager.showAdWithCallback(context, () {
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => EmoteDetailScreen(
+                                            emote: firstEmote),
+                                      ),
+                                    );
+                                  });
+                                },
+                              ),
+                            ),
                           ),
-                        );
-                      });
-                    },
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: hasSecond
+                                ? AspectRatio(
+                                    aspectRatio: 0.82,
+                                    child: EmoteGridCard(
+                                      emote: secondEmote!,
+                                      colorTheme:
+                                          CardColorTheme.forIndex(secondIndex),
+                                      onTap: () {
+                                        AdManager.showAdWithCallback(context,
+                                            () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder: (_) => EmoteDetailScreen(
+                                                  emote: secondEmote),
+                                            ),
+                                          );
+                                        });
+                                      },
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      AppBannerAd(
+                        height: 90,
+                        margin: const EdgeInsets.symmetric(vertical: 6),
+                        borderColor:
+                            AppColors.borderCyan.withValues(alpha: 0.35),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                   );
                 },
               ),

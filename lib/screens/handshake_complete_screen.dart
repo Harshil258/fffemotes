@@ -3,6 +3,7 @@ import '../app_theme.dart';
 import '../app_data.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/neon_button.dart';
+import '../widgets/app_banner_ad.dart';
 import 'home_screen.dart';
 import '../ad_manager.dart';
 
@@ -246,6 +247,17 @@ class _HandshakeCompleteScreenState extends State<HandshakeCompleteScreen>
                         ),
                       ],
                     ),
+                  ),
+                ),
+
+                const SizedBox(height: 14),
+
+                // ── Banner Ad ──
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 28),
+                  child: AppBannerAd(
+                    height: 85,
+                    margin: EdgeInsets.symmetric(vertical: 4),
                   ),
                 ),
 

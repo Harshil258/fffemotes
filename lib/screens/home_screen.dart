@@ -5,6 +5,7 @@ import '../ad_manager.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/category_card.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/app_banner_ad.dart';
 import 'emote_category_screen.dart';
 import 'tool_category_screen.dart';
 import 'settings_screen.dart';
@@ -346,59 +347,67 @@ class _HomeScreenState extends State<HomeScreen> {
 
             // ── Category Cards ──
             if (isEmotes)
-              ...List.generate(AppData.categories.length, (i) {
-                final category = AppData.categories[i];
-                return CategoryCard(
-                  title: category.name,
-                  subtitle: category.subtitle,
-                  icon: category.icon,
+              for (int i = 0; i < AppData.categories.length; i++) ...[
+                CategoryCard(
+                  title: AppData.categories[i].name,
+                  subtitle: AppData.categories[i].subtitle,
+                  icon: AppData.categories[i].icon,
                   colorTheme: CardColorTheme.forIndex(i),
                   onTap: () {
                     AdManager.showAdWithCallback(context, () {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => EmoteCategoryScreen(category: category),
+                          builder: (_) => EmoteCategoryScreen(category: AppData.categories[i]),
                         ),
                       );
                     });
                   },
-                );
-              })
+                ),
+                if (i == 0 || i == 2)
+                  AppBannerAd(
+                    height: 95,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    borderColor: AppColors.borderCyan.withValues(alpha: 0.4),
+                  ),
+              ]
             else
-              ...List.generate(AppData.toolCategories.length, (i) {
-                final category = AppData.toolCategories[i];
-                // Alternate pink/purple for tools theme
-                final cardTheme = i == 0
-                    ? CardColorTheme(
-                        bgStart: const Color(0xFF2E0C20),
-                        bgEnd: const Color(0xFF190615),
-                        border: AppColors.borderPink.withValues(alpha: 0.5),
-                        accent: AppColors.accentPink,
-                      )
-                    : CardColorTheme(
-                        bgStart: const Color(0xFF1E0C2E),
-                        bgEnd: const Color(0xFF0F0619),
-                        border: AppColors.borderPurple.withValues(alpha: 0.5),
-                        accent: AppColors.accentPurple,
-                      );
-                return CategoryCard(
-                  title: category.name,
-                  subtitle: category.subtitle,
-                  icon: category.icon,
-                  colorTheme: cardTheme,
+              for (int i = 0; i < AppData.toolCategories.length; i++) ...[
+                CategoryCard(
+                  title: AppData.toolCategories[i].name,
+                  subtitle: AppData.toolCategories[i].subtitle,
+                  icon: AppData.toolCategories[i].icon,
+                  colorTheme: i == 0
+                      ? CardColorTheme(
+                          bgStart: const Color(0xFF2E0C20),
+                          bgEnd: const Color(0xFF190615),
+                          border: AppColors.borderPink.withValues(alpha: 0.5),
+                          accent: AppColors.accentPink,
+                        )
+                      : CardColorTheme(
+                          bgStart: const Color(0xFF1E0C2E),
+                          bgEnd: const Color(0xFF0F0619),
+                          border: AppColors.borderPurple.withValues(alpha: 0.5),
+                          accent: AppColors.accentPurple,
+                        ),
                   onTap: () {
                     AdManager.showAdWithCallback(context, () {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => ToolCategoryScreen(category: category),
+                          builder: (_) => ToolCategoryScreen(category: AppData.toolCategories[i]),
                         ),
                       );
                     });
                   },
-                );
-              }),
+                ),
+                if (i == 0)
+                  AppBannerAd(
+                    height: 95,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    borderColor: AppColors.borderPink.withValues(alpha: 0.4),
+                  ),
+              ],
 
             const SizedBox(height: 32),
           ],

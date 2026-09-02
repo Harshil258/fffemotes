@@ -5,6 +5,7 @@ import '../ad_manager.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/stat_card.dart';
 import '../widgets/neon_button.dart';
+import '../widgets/app_banner_ad.dart';
 import 'emote_protocol_screen.dart';
 
 class EmoteDetailScreen extends StatelessWidget {
@@ -229,7 +230,16 @@ class EmoteDetailScreen extends StatelessWidget {
                     ),
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
+
+                  // ── Banner Ad ──
+                  AppBannerAd(
+                    height: 100,
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    borderColor: emote.rarity.color.withValues(alpha: 0.4),
+                  ),
+
+                  const SizedBox(height: 16),
 
                   // ── Stat Cards Row ──
                   Row(

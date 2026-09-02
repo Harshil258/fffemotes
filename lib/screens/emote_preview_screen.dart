@@ -3,6 +3,7 @@ import '../app_theme.dart';
 import '../app_data.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/neon_button.dart';
+import '../widgets/app_banner_ad.dart';
 import 'handshake_complete_screen.dart';
 import '../ad_manager.dart';
 
@@ -260,7 +261,14 @@ class _EmotePreviewScreenState extends State<EmotePreviewScreen>
                         ),
                       );
                     }),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
+
+                    // ── Banner Ad ──
+                    const AppBannerAd(
+                      height: 90,
+                      margin: EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    const SizedBox(height: 16),
 
                     // ── Related Emotes header ─────────────────────────
                     Row(

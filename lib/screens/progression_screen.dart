@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../app_data.dart';
+import '../widgets/app_banner_ad.dart';
 import 'league_selection_screen.dart';
 import '../ad_manager.dart';
 
@@ -82,6 +83,17 @@ class ProgressionScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+              ),
+            ),
+          ),
+
+          // ── Banner Ad ──
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+              child: AppBannerAd(
+                height: 85,
+                borderColor: AppColors.accentTeal.withValues(alpha: 0.4),
               ),
             ),
           ),

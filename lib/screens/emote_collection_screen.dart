@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../app_data.dart';
+import '../widgets/app_banner_ad.dart';
 import 'emote_preview_screen.dart';
 import '../ad_manager.dart';
 
@@ -179,7 +180,16 @@ class _EmoteCollectionScreenState extends State<EmoteCollectionScreen> {
               },
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+
+          // ── Banner Ad ──
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: AppBannerAd(
+              height: 80,
+              margin: EdgeInsets.only(bottom: 10),
+            ),
+          ),
 
           // ── Emote grid ──────────────────────────────────────────────
           Expanded(

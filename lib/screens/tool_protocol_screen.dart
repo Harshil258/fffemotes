@@ -4,6 +4,7 @@ import '../app_data.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/neon_button.dart';
 import '../widgets/protocol_step.dart';
+import '../widgets/app_banner_ad.dart';
 import 'tool_verification_screen.dart';
 import '../ad_manager.dart';
 
@@ -317,7 +318,15 @@ class ToolProtocolScreen extends StatelessWidget {
               timing: 'WAITING',
               loading: true,
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+
+            // ── Banner Ad ──
+            AppBannerAd(
+              height: 90,
+              margin: const EdgeInsets.symmetric(vertical: 6),
+              borderColor: accentColor.withValues(alpha: 0.4),
+            ),
+            const SizedBox(height: 16),
 
             // ── Ready to Execute Card & Button ───────────────────────
             GlassCard(

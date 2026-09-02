@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
+import '../app_data.dart';
 import '../ad_manager.dart';
+import '../widgets/app_banner_ad.dart';
+import 'language_selection_screen.dart';
 import 'home_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -19,6 +22,9 @@ class _SplashScreenState extends State<SplashScreen>
   void initState() {
     super.initState();
 
+    // Load saved language preferences
+    AppData.loadSavedLanguage();
+
     // Pulsing glow animation
     _pulseController = AnimationController(
       vsync: this,
@@ -30,12 +36,19 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     // Auto-navigate after 3 seconds
-    Future.delayed(const Duration(seconds: 3), () {
+    Future.delayed(const Duration(seconds: 3), () async {
+      if (!mounted) return;
+      final isFirstTime = await AppData.isFirstTimeLaunch();
+
       if (mounted) {
         AdManager.showAdWithCallback(context, () {
           if (mounted) {
             Navigator.of(context).pushReplacement(
-              MaterialPageRoute(builder: (_) => const HomeScreen()),
+              MaterialPageRoute(
+                builder: (_) => isFirstTime
+                    ? const LanguageSelectionScreen(isInitialLaunch: true)
+                    : const HomeScreen(),
+              ),
             );
           }
         });
@@ -167,7 +180,19 @@ class _SplashScreenState extends State<SplashScreen>
                   ),
                 ),
 
-                const Spacer(flex: 3),
+                const Spacer(flex: 2),
+
+                // ── Banner Ad ──
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: AppBannerAd(
+                    height: 120,
+                    borderRadius: 16,
+                    borderColor: AppColors.accentCyan.withValues(alpha: 0.4),
+                  ),
+                ),
+
+                const Spacer(flex: 2),
 
                 // ── Bottom loading area ──
                 Padding(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../app_data.dart';
+import '../widgets/app_banner_ad.dart';
 import 'progression_screen.dart';
 import '../ad_manager.dart';
 
@@ -82,6 +83,17 @@ class TierSelectionScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+              ),
+            ),
+          ),
+
+          // ── Banner Ad ──
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 10, 20, 6),
+              child: AppBannerAd(
+                height: 85,
+                borderColor: AppColors.accentGold,
               ),
             ),
           ),

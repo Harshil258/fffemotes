@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // ── Enums ──────────────────────────────────────────────────────────────────
 enum EmoteRarity {
@@ -172,6 +173,23 @@ class LeagueItem {
     required this.color,
     required this.bgStart,
     required this.bgEnd,
+  });
+}
+
+// ── Language Model ───────────────────────────────────────────────────────────
+class LanguageItem {
+  final String code;
+  final String name;
+  final String nativeName;
+  final String region;
+  final String symbol;
+
+  const LanguageItem({
+    required this.code,
+    required this.name,
+    required this.nativeName,
+    required this.region,
+    required this.symbol,
   });
 }
 
@@ -761,4 +779,139 @@ class AppData {
     LeagueItem(name: 'MASTER', icon: Icons.star_rounded, color: Color(0xFFFF4081), bgStart: Color(0xFF3B0A2A), bgEnd: Color(0xFF260A18)),
     LeagueItem(name: 'GRANDMASTER', icon: Icons.auto_awesome_rounded, color: Color(0xFF7C4DFF), bgStart: Color(0xFF1F0A3B), bgEnd: Color(0xFF150A26)),
   ];
+
+  // ── Languages (Indian + English) ─────────────────────────────────────────
+  static String selectedLanguageCode = 'en';
+
+  static LanguageItem get selectedLanguage {
+    return languages.firstWhere(
+      (l) => l.code == selectedLanguageCode,
+      orElse: () => languages.first,
+    );
+  }
+
+  static const List<LanguageItem> languages = [
+    LanguageItem(
+      code: 'en',
+      name: 'English',
+      nativeName: 'English',
+      region: 'Global / Default',
+      symbol: 'EN',
+    ),
+    LanguageItem(
+      code: 'hi',
+      name: 'Hindi',
+      nativeName: 'हिंदी',
+      region: 'India (National)',
+      symbol: 'हिं',
+    ),
+    LanguageItem(
+      code: 'gu',
+      name: 'Gujarati',
+      nativeName: 'ગુજરાતી',
+      region: 'Gujarat',
+      symbol: 'ગુ',
+    ),
+    LanguageItem(
+      code: 'mr',
+      name: 'Marathi',
+      nativeName: 'मराठी',
+      region: 'Maharashtra',
+      symbol: 'म',
+    ),
+    LanguageItem(
+      code: 'bn',
+      name: 'Bengali',
+      nativeName: 'বাংলা',
+      region: 'West Bengal',
+      symbol: 'বা',
+    ),
+    LanguageItem(
+      code: 'ta',
+      name: 'Tamil',
+      nativeName: 'தமிழ்',
+      region: 'Tamil Nadu',
+      symbol: 'த',
+    ),
+    LanguageItem(
+      code: 'te',
+      name: 'Telugu',
+      nativeName: 'తెలుగు',
+      region: 'Andhra & Telangana',
+      symbol: 'తె',
+    ),
+    LanguageItem(
+      code: 'kn',
+      name: 'Kannada',
+      nativeName: 'ಕನ್ನಡ',
+      region: 'Karnataka',
+      symbol: 'ಕ',
+    ),
+    LanguageItem(
+      code: 'ml',
+      name: 'Malayalam',
+      nativeName: 'മലയാളം',
+      region: 'Kerala',
+      symbol: 'മ',
+    ),
+    LanguageItem(
+      code: 'pa',
+      name: 'Punjabi',
+      nativeName: 'ਪੰਜਾਬੀ',
+      region: 'Punjab',
+      symbol: 'ਪੰ',
+    ),
+    LanguageItem(
+      code: 'or',
+      name: 'Odia',
+      nativeName: 'ଓଡ଼ିଆ',
+      region: 'Odisha',
+      symbol: 'ଓ',
+    ),
+    LanguageItem(
+      code: 'as',
+      name: 'Assamese',
+      nativeName: 'অসমীয়া',
+      region: 'Assam',
+      symbol: 'অ',
+    ),
+  ];
+
+  // ── Preferences helpers ──────────────────────────────────────────────────
+  static const String _keyGuideSeen = 'ff_has_seen_guide';
+  static const String _keyLanguage = 'ff_selected_language';
+
+  static Future<bool> isFirstTimeLaunch() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return !(prefs.getBool(_keyGuideSeen) ?? false);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> markGuideAsSeen() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_keyGuideSeen, true);
+    } catch (_) {}
+  }
+
+  static Future<void> loadSavedLanguage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedCode = prefs.getString(_keyLanguage);
+      if (savedCode != null && languages.any((l) => l.code == savedCode)) {
+        selectedLanguageCode = savedCode;
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> saveLanguage(String code) async {
+    selectedLanguageCode = code;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keyLanguage, code);
+    } catch (_) {}
+  }
 }

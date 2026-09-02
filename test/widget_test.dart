@@ -8,23 +8,65 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fffemotes/main.dart';
+import 'package:fffemotes/app_theme.dart';
+import 'package:fffemotes/screens/home_screen.dart';
+import 'package:fffemotes/screens/language_selection_screen.dart';
+import 'package:fffemotes/screens/onboarding_screen.dart';
+
+import 'package:fffemotes/screens/how_to_use_screen.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const FFEmotesApp());
+  testWidgets('HomeScreen smoke test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const HomeScreen(),
+      ),
+    );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.text('SYSTEM ONLINE'), findsOneWidget);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  testWidgets('LanguageSelectionScreen smoke test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const LanguageSelectionScreen(isInitialLaunch: true),
+      ),
+    );
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.byType(LanguageSelectionScreen), findsOneWidget);
+    expect(find.text('SELECT LANGUAGE'), findsOneWidget);
+    expect(find.text('English'), findsWidgets);
+    expect(find.text('हिंदी'), findsOneWidget);
+    expect(find.text('ગુજરાતી'), findsOneWidget);
+  });
+
+  testWidgets('OnboardingScreen smoke test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const OnboardingScreen(),
+      ),
+    );
+
+    expect(find.byType(OnboardingScreen), findsOneWidget);
+    expect(find.text('CYBER ONBOARDING'), findsOneWidget);
+    expect(find.text('SKIP'), findsOneWidget);
+  });
+
+  testWidgets('HowToUseScreen smoke test', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const HowToUseScreen(isFirstTime: true),
+      ),
+    );
+
+    expect(find.byType(HowToUseScreen), findsOneWidget);
+    expect(find.text('HOW TO USE GUIDE'), findsOneWidget);
+    expect(find.text('BROWSE & SELECT EMOTES'), findsOneWidget);
+    expect(find.text('NEXT STEP'), findsOneWidget);
   });
 }
