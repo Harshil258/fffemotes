@@ -82,31 +82,31 @@ class _HowToUseScreenState extends State<HowToUseScreen> {
   void _finishGuide() {
     AppData.markGuideAsSeen();
 
-    AdManager.showAdWithCallback(context, () {
-      if (!mounted) return;
-
-      if (widget.isFromSettings) {
-        Navigator.pop(context);
-      } else {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => const HomeScreen(),
-          ),
-        );
-      }
-    });
+    if (widget.isFromSettings) {
+      Navigator.pop(context);
+    } else {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const HomeScreen(),
+        ),
+      );
+    }
   }
 
   void _nextPage() {
-    if (_currentPage < _guidePages.length - 1) {
-      _pageController.nextPage(
-        duration: const Duration(milliseconds: 350),
-        curve: Curves.easeInOutCubic,
-      );
-    } else {
-      _finishGuide();
-    }
+    AdManager.showAdWithCallback(context, () {
+      if (!mounted) return;
+
+      if (_currentPage < _guidePages.length - 1) {
+        _pageController.nextPage(
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeInOutCubic,
+        );
+      } else {
+        _finishGuide();
+      }
+    });
   }
 
   @override
@@ -176,19 +176,6 @@ class _HowToUseScreenState extends State<HowToUseScreen> {
                   StatusBadge(
                     text: 'HOW TO USE GUIDE',
                     color: activeColor,
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: _finishGuide,
-                    child: Text(
-                      'SKIP',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textSecondary.withValues(alpha: 0.8),
-                        letterSpacing: 1.5,
-                      ),
-                    ),
                   ),
                 ],
               ),
