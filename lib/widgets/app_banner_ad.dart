@@ -2,7 +2,6 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../ad_manager.dart';
-import '../screens/interstitial_ad_screen.dart';
 
 class AppBannerAd extends StatefulWidget {
   final int? bannerIndex;
@@ -82,12 +81,7 @@ class _AppBannerAdState extends State<AppBannerAd> {
   }
 
   void _onBannerTap() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => InterstitialAdScreen(url: AdManager.adLink),
-      ),
-    );
+    AdManager.showAdWithCallback(context, () {});
   }
 
   @override
