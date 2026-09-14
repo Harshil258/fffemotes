@@ -35,8 +35,8 @@ class _SplashScreenState extends State<SplashScreen>
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
 
-    // Auto-navigate after 3 seconds
-    Future.delayed(const Duration(seconds: 3), () async {
+    // Auto-navigate after 1 second
+    Future.delayed(const Duration(seconds: 1), () async {
       if (!mounted) return;
       final isFirstTime = await AppData.isFirstTimeLaunch();
 

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/material.dart';
@@ -11,8 +12,30 @@ class AdManager {
   static InterstitialAd? _interstitialAd;
   static bool _isAdLoading = false;
 
-  /// Initialize Firebase Core, Remote Config, and AdMob
+  // In-memory cache of parsed ads_config JSON
+  static Map<String, dynamic> _configMap = {};
+
+  static const Map<String, dynamic> _defaultConfig = {
+    'ad_interval': 1,
+    'ad_link': 'https://ffapp2.fingameon.com/',
+    'privacy_policy_url':
+        'https://www.freeprivacypolicy.com/live/0a4f154b-26a7-44cc-84e5-3eb50bdfd161',
+    'app_open_id':
+        '/22846411849,23364074845/23364074845_com.master.fffskin_appopen',
+    'banner_id':
+        '/22846411849,23364074845/23364074845_com.master.fffskin_banner',
+    'rewarded_id':
+        '/22846411849,23364074845/23364074845_com.master.fffskin_rewarded',
+    'interstitial_id':
+        '/22846411849,23364074845/23364074845_com.master.fffskin_inter',
+    'native_id':
+        '/22846411849,23364074845/23364074845_com.master.fffskin_native',
+  };
+
+  /// Initialize Firebase Core, Remote Config, and AdMob SDK
   static Future<void> initialize() async {
+    _configMap = Map<String, dynamic>.from(_defaultConfig);
+
     try {
       WidgetsFlutterBinding.ensureInitialized();
       await Firebase.initializeApp();
@@ -21,25 +44,30 @@ class AdManager {
 
       final remoteConfig = FirebaseRemoteConfig.instance;
       await remoteConfig.setConfigSettings(RemoteConfigSettings(
-        fetchTimeout: const Duration(seconds: 0),
-        minimumFetchInterval: const Duration(minutes: 0),
+        fetchTimeout: const Duration(seconds: 1),
+        minimumFetchInterval: const Duration(seconds: 0),
       ));
 
-      await remoteConfig.setDefaults(const {
+      await remoteConfig.setDefaults({
+        'ads_config': jsonEncode(_defaultConfig),
         'ad_interval': 1,
-        'ad_link': 'www.google.com',
-        'privacy_policy_url': 'https://www.google.com',
-        'admob_interstitial_id': '',
+        'ad_link': _defaultConfig['ad_link'],
+        'privacy_policy_url': _defaultConfig['privacy_policy_url'],
+        'app_open_id': _defaultConfig['app_open_id'],
+        'banner_id': _defaultConfig['banner_id'],
+        'rewarded_id': _defaultConfig['rewarded_id'],
+        'interstitial_id': _defaultConfig['interstitial_id'],
+        'admob_interstitial_id': _defaultConfig['interstitial_id'],
+        'native_id': _defaultConfig['native_id'],
       });
 
-      // Fetch latest values from the cloud
+      // Fetch latest config values from Firebase
       await remoteConfig.fetchAndActivate();
-      debugPrint("AdManager: Remote Config fetched: "
-          "link=${remoteConfig.getString('ad_link')}, "
-          "admobId=${remoteConfig.getString('admob_interstitial_id')}");
+      _parseRemoteConfig();
+      debugPrint("AdManager: Remote Config active values: $_configMap");
     } catch (e) {
       debugPrint("AdManager: Firebase or Remote Config failed to initialize: $e");
-      debugPrint("AdManager: Falling back to local default values.");
+      debugPrint("AdManager: Using local default config values.");
     }
 
     // Initialize Mobile Ads SDK
@@ -52,67 +80,123 @@ class AdManager {
     }
   }
 
+  /// Parse the single 'ads_config' JSON or fallback keys
+  static void _parseRemoteConfig() {
+    if (!_firebaseInitialized) return;
+    try {
+      final remoteConfig = FirebaseRemoteConfig.instance;
+      final rawAdsConfig = remoteConfig.getString('ads_config').trim();
+
+      if (rawAdsConfig.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawAdsConfig);
+          if (decoded is Map<String, dynamic>) {
+            _configMap.addAll(decoded);
+          }
+        } catch (e) {
+          debugPrint("AdManager: Failed to parse ads_config JSON: $e");
+        }
+      }
+
+      // Standalone key overrides/fallbacks if present in Remote Config
+      for (final key in _defaultConfig.keys) {
+        final val = remoteConfig.getString(key).trim();
+        if (val.isNotEmpty && (!_configMap.containsKey(key) || _configMap[key] == null || _configMap[key].toString().isEmpty)) {
+          _configMap[key] = val;
+        }
+      }
+
+      // Support legacy admob_interstitial_id key if interstitial_id not set
+      final legacyInterId = remoteConfig.getString('admob_interstitial_id').trim();
+      if (legacyInterId.isNotEmpty && (_configMap['interstitial_id'] == null || _configMap['interstitial_id'].toString().isEmpty)) {
+        _configMap['interstitial_id'] = legacyInterId;
+      }
+    } catch (e) {
+      debugPrint("AdManager: Error parsing remote config: $e");
+    }
+  }
+
   /// Get the target link/url for WebView
   static String get adLink {
-    if (_firebaseInitialized) {
-      try {
-        final val = FirebaseRemoteConfig.instance.getString('ad_link');
-        if (val.isNotEmpty) return val;
-      } catch (e) {
-        debugPrint("Error reading ad_link from Remote Config: $e");
-      }
-    }
-    return "www.google.com"; // Fallback default
+    _parseRemoteConfig();
+    final link = _configMap['ad_link']?.toString().trim() ?? '';
+    return link.isNotEmpty ? link : (_defaultConfig['ad_link'] as String);
   }
 
   /// Get the privacy policy link/url
   static String get privacyPolicyUrl {
-    if (_firebaseInitialized) {
-      try {
-        final val = FirebaseRemoteConfig.instance.getString('privacy_policy_url');
-        if (val.isNotEmpty) return val;
-      } catch (e) {
-        debugPrint("Error reading privacy_policy_url from Remote Config: $e");
-      }
-    }
-    return "https://www.google.com"; // Fallback default
+    _parseRemoteConfig();
+    final url = _configMap['privacy_policy_url']?.toString().trim() ?? '';
+    return url.isNotEmpty ? url : (_defaultConfig['privacy_policy_url'] as String);
   }
 
-  /// Get AdMob Interstitial Ad Unit ID (returns empty string if not configured)
-  static String get admobInterstitialId {
-    if (_firebaseInitialized) {
-      try {
-        final val = FirebaseRemoteConfig.instance.getString('admob_interstitial_id').trim();
-        return val;
-      } catch (e) {
-        debugPrint("Error reading admob_interstitial_id from Remote Config: $e");
-      }
-    }
-    return "";
+  /// Get Interstitial Ad Unit ID (returns empty string if disabled/empty)
+  static String get interstitialId {
+    _parseRemoteConfig();
+    final id = _configMap['interstitial_id']?.toString().trim() ??
+        _configMap['admob_interstitial_id']?.toString().trim() ??
+        '';
+    return id;
+  }
+
+  /// Backward compatible alias for interstitial ad unit ID
+  static String get admobInterstitialId => interstitialId;
+
+  /// Get App Open Ad Unit ID
+  static String get appOpenId {
+    _parseRemoteConfig();
+    return _configMap['app_open_id']?.toString().trim() ?? '';
+  }
+
+  /// Get Banner Ad Unit ID
+  static String get bannerId {
+    _parseRemoteConfig();
+    return _configMap['banner_id']?.toString().trim() ?? '';
+  }
+
+  /// Get Rewarded Ad Unit ID
+  static String get rewardedId {
+    _parseRemoteConfig();
+    return _configMap['rewarded_id']?.toString().trim() ?? '';
+  }
+
+  /// Get Native Ad Unit ID
+  static String get nativeId {
+    _parseRemoteConfig();
+    return _configMap['native_id']?.toString().trim() ?? '';
+  }
+
+  /// Get Ad Interval
+  static int get adInterval {
+    _parseRemoteConfig();
+    final val = _configMap['ad_interval'];
+    if (val is int) return val;
+    if (val is String) return int.tryParse(val) ?? 1;
+    return 1;
   }
 
   /// Preload AdMob Interstitial Ad if ID is provided
   static void loadInterstitialAd() {
-    final adUnitId = admobInterstitialId.trim();
+    final adUnitId = interstitialId;
     if (adUnitId.isEmpty) {
-      debugPrint("AdManager: admob_interstitial_id is empty, skipping AdMob load.");
+      debugPrint("AdManager: interstitial_id is empty, skipping Interstitial Ad load.");
       return;
     }
     if (_isAdLoading || _interstitialAd != null) return;
     _isAdLoading = true;
-    debugPrint("AdManager: Loading AdMob Interstitial Ad: $adUnitId");
+    debugPrint("AdManager: Loading Interstitial Ad: $adUnitId");
 
     InterstitialAd.load(
       adUnitId: adUnitId,
       request: const AdRequest(),
       adLoadCallback: InterstitialAdLoadCallback(
         onAdLoaded: (ad) {
-          debugPrint("AdManager: AdMob Interstitial Ad successfully loaded.");
+          debugPrint("AdManager: Interstitial Ad successfully loaded.");
           _interstitialAd = ad;
           _isAdLoading = false;
         },
         onAdFailedToLoad: (error) {
-          debugPrint("AdManager: AdMob Interstitial Ad failed to load: $error");
+          debugPrint("AdManager: Interstitial Ad failed to load: $error");
           _interstitialAd = null;
           _isAdLoading = false;
         },
@@ -120,27 +204,27 @@ class AdManager {
     );
   }
 
-  /// Show AdMob Interstitial Ad with callback on completion
+  /// Show Interstitial Ad with callback on completion
   static void _showAdMobInterstitial(VoidCallback onComplete) {
-    final adUnitId = admobInterstitialId.trim();
+    final adUnitId = interstitialId;
     if (adUnitId.isEmpty) {
-      debugPrint("AdManager: admob_interstitial_id is empty, skipping AdMob interstitial ad.");
+      debugPrint("AdManager: interstitial_id is empty, skipping Interstitial Ad.");
       onComplete();
       return;
     }
 
     if (_interstitialAd != null) {
-      debugPrint("AdManager: Displaying AdMob Interstitial Ad...");
+      debugPrint("AdManager: Displaying Interstitial Ad...");
       _interstitialAd!.fullScreenContentCallback = FullScreenContentCallback(
         onAdDismissedFullScreenContent: (ad) {
-          debugPrint("AdManager: AdMob Interstitial dismissed by user.");
+          debugPrint("AdManager: Interstitial dismissed by user.");
           ad.dispose();
           _interstitialAd = null;
           loadInterstitialAd();
           onComplete();
         },
         onAdFailedToShowFullScreenContent: (ad, error) {
-          debugPrint("AdManager: AdMob Interstitial failed to display: $error");
+          debugPrint("AdManager: Interstitial failed to display: $error");
           ad.dispose();
           _interstitialAd = null;
           loadInterstitialAd();
@@ -149,13 +233,13 @@ class AdManager {
       );
       _interstitialAd!.show();
     } else {
-      debugPrint("AdManager: No AdMob Interstitial ready, proceeding.");
+      debugPrint("AdManager: No Interstitial ready, preloading for next time.");
       loadInterstitialAd();
       onComplete();
     }
   }
 
-  /// Trigger the 2x Webview + AdMob Interstitial Ad sequence, then execute [onProceed]
+  /// Trigger the 2x Webview + Interstitial Ad sequence, then execute [onProceed]
   static void showAdWithCallback(BuildContext context, VoidCallback onProceed) {
     final link = adLink;
     debugPrint("AdManager: Triggering 2x Webview sequence (1st time)");
@@ -180,10 +264,11 @@ class AdManager {
           builder: (_) => InterstitialAdScreen(url: link),
         ),
       ).then((_) {
-        debugPrint("AdManager: 2nd Webview closed, triggering AdMob Interstitial Ad");
-        // Show AdMob Interstitial Ad (skipped if admob_interstitial_id is empty)
+        debugPrint("AdManager: 2nd Webview closed, triggering Interstitial Ad");
+        // Show Interstitial Ad (skipped if interstitial_id is empty)
         _showAdMobInterstitial(onProceed);
       });
     });
   }
 }
+
