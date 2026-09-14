@@ -11,6 +11,7 @@ class AdManager {
   static bool _firebaseInitialized = false;
   static InterstitialAd? _interstitialAd;
   static bool _isAdLoading = false;
+  static final List<VoidCallback> _pendingInterstitialCompleters = [];
 
   // App Open Ad variables
   static AppOpenAd? _appOpenAd;
@@ -66,7 +67,7 @@ class AdManager {
 
       final remoteConfig = FirebaseRemoteConfig.instance;
       await remoteConfig.setConfigSettings(RemoteConfigSettings(
-        fetchTimeout: const Duration(seconds: 1),
+        fetchTimeout: const Duration(seconds: 10),
         minimumFetchInterval: const Duration(seconds: 0),
       ));
 
@@ -87,9 +88,15 @@ class AdManager {
       });
 
       // Fetch latest config values from Firebase
-      await remoteConfig.fetchAndActivate();
+      try {
+        await remoteConfig.fetchAndActivate();
+        debugPrint("AdManager: Remote Config fetchAndActivate succeeded.");
+      } catch (fetchErr) {
+        debugPrint("AdManager: fetchAndActivate error: $fetchErr");
+      }
+
       _parseRemoteConfig();
-      debugPrint("AdManager: Remote Config active values: $_configMap");
+      debugPrint("AdManager: Active Config -> all=$isAllAdsEnabled, admob=$isAdmobAdsEnabled, custom=$isCustomAdsEnabled");
     } catch (e) {
       debugPrint("AdManager: Firebase or Remote Config failed to initialize: $e");
       debugPrint("AdManager: Using local default config values.");
@@ -108,29 +115,33 @@ class AdManager {
     }
   }
 
-  /// Parse the single 'ads_config' JSON or fallback keys
+  /// Parse the single 'ads_config' JSON or standalone keys
   static void _parseRemoteConfig() {
     if (!_firebaseInitialized) return;
     try {
       final remoteConfig = FirebaseRemoteConfig.instance;
-      final rawAdsConfig = remoteConfig.getString('ads_config').trim();
 
+      // 1. Check if single JSON parameter 'ads_config' exists
+      final rawAdsConfig = remoteConfig.getString('ads_config').trim();
       if (rawAdsConfig.isNotEmpty) {
         try {
           final decoded = jsonDecode(rawAdsConfig);
           if (decoded is Map<String, dynamic>) {
-            _configMap.addAll(decoded);
+            decoded.forEach((key, value) {
+              _configMap[key] = value;
+            });
           }
         } catch (e) {
           debugPrint("AdManager: Failed to parse ads_config JSON: $e");
         }
       }
 
-      // Standalone key overrides/fallbacks if present in Remote Config
-      for (final key in _defaultConfig.keys) {
-        final val = remoteConfig.getString(key).trim();
-        if (val.isNotEmpty && (!_configMap.containsKey(key) || _configMap[key] == null || _configMap[key].toString().isEmpty)) {
-          _configMap[key] = val;
+      // 2. Check individual parameters from Remote Config
+      final allValues = remoteConfig.getAll();
+      for (final entry in allValues.entries) {
+        if (entry.key == 'ads_config') continue;
+        if (entry.value.source == ValueSource.valueRemote) {
+          _configMap[entry.key] = entry.value.asString();
         }
       }
 
@@ -237,10 +248,14 @@ class AdManager {
 
   /// Preload AdMob Interstitial Ad if ID is provided and AdMob ads are enabled
   static void loadInterstitialAd() {
-    if (!isAllAdsEnabled || !isAdmobAdsEnabled) return;
+    if (!isAllAdsEnabled || !isAdmobAdsEnabled) {
+      _flushPendingInterstitial(false);
+      return;
+    }
     final adUnitId = interstitialId;
     if (adUnitId.isEmpty) {
       debugPrint("AdManager: interstitial_id is empty, skipping Interstitial Ad load.");
+      _flushPendingInterstitial(false);
       return;
     }
     if (_isAdLoading || _interstitialAd != null) return;
@@ -255,14 +270,25 @@ class AdManager {
           debugPrint("AdManager: Interstitial Ad successfully loaded.");
           _interstitialAd = ad;
           _isAdLoading = false;
+          _flushPendingInterstitial(true);
         },
         onAdFailedToLoad: (error) {
           debugPrint("AdManager: Interstitial Ad failed to load: $error");
           _interstitialAd = null;
           _isAdLoading = false;
+          _flushPendingInterstitial(false);
         },
       ),
     );
+  }
+
+  static void _flushPendingInterstitial(bool success) {
+    if (_pendingInterstitialCompleters.isEmpty) return;
+    final callbacks = List<VoidCallback>.from(_pendingInterstitialCompleters);
+    _pendingInterstitialCompleters.clear();
+    for (final cb in callbacks) {
+      cb();
+    }
   }
 
   /// Show Interstitial Ad with callback on completion
@@ -278,33 +304,65 @@ class AdManager {
       return;
     }
 
+    // 1. If ad is already loaded in memory, show it right away
     if (_interstitialAd != null) {
-      debugPrint("AdManager: Displaying Interstitial Ad...");
-      _isShowingAd = true;
-      _interstitialAd!.fullScreenContentCallback = FullScreenContentCallback(
-        onAdDismissedFullScreenContent: (ad) {
-          debugPrint("AdManager: Interstitial dismissed by user.");
-          _isShowingAd = false;
-          ad.dispose();
-          _interstitialAd = null;
-          loadInterstitialAd();
-          onComplete();
-        },
-        onAdFailedToShowFullScreenContent: (ad, error) {
-          debugPrint("AdManager: Interstitial failed to display: $error");
-          _isShowingAd = false;
-          ad.dispose();
-          _interstitialAd = null;
-          loadInterstitialAd();
-          onComplete();
-        },
-      );
-      _interstitialAd!.show();
-    } else {
-      debugPrint("AdManager: No Interstitial ready, preloading for next time.");
-      loadInterstitialAd();
-      onComplete();
+      _displayLoadedInterstitial(onComplete);
+      return;
     }
+
+    // 2. If ad is not yet loaded, wait up to 4 seconds for it
+    debugPrint("AdManager: Interstitial not ready yet, waiting for load...");
+    bool completed = false;
+    void finish() {
+      if (!completed) {
+        completed = true;
+        if (_interstitialAd != null) {
+          _displayLoadedInterstitial(onComplete);
+        } else {
+          onComplete();
+        }
+      }
+    }
+
+    _pendingInterstitialCompleters.add(finish);
+    loadInterstitialAd();
+
+    // Max 4-second timeout so user experience is never blocked indefinitely
+    Future.delayed(const Duration(seconds: 4), () {
+      if (!completed) {
+        debugPrint("AdManager: Interstitial load timed out after 4s, proceeding.");
+        _pendingInterstitialCompleters.remove(finish);
+        finish();
+      }
+    });
+  }
+
+  static void _displayLoadedInterstitial(VoidCallback onComplete) {
+    if (_interstitialAd == null) {
+      onComplete();
+      return;
+    }
+    debugPrint("AdManager: Displaying Interstitial Ad...");
+    _isShowingAd = true;
+    _interstitialAd!.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (ad) {
+        debugPrint("AdManager: Interstitial dismissed by user.");
+        _isShowingAd = false;
+        ad.dispose();
+        _interstitialAd = null;
+        loadInterstitialAd();
+        onComplete();
+      },
+      onAdFailedToShowFullScreenContent: (ad, error) {
+        debugPrint("AdManager: Interstitial failed to display: $error");
+        _isShowingAd = false;
+        ad.dispose();
+        _interstitialAd = null;
+        loadInterstitialAd();
+        onComplete();
+      },
+    );
+    _interstitialAd!.show();
   }
 
   // ── App Open Ad Logic ───────────────────────────────────────────────────
@@ -384,7 +442,11 @@ class AdManager {
 
   // ── Unified Ad Orchestration ───────────────────────────────────────────
 
-  /// Trigger the Ad sequence respecting Remote Config flags, then execute [onProceed]
+  /// Trigger the Ad sequence respecting Remote Config flags:
+  /// - Both enabled: 2x Webviews -> Interstitial Ad -> proceed
+  /// - Only AdMob enabled: NO Webview -> ONLY Interstitial Ad -> proceed
+  /// - Only Custom enabled: 2x Webviews -> NO Interstitial Ad -> proceed
+  /// - Neither enabled: Instant proceed
   static void showAdWithCallback(BuildContext context, VoidCallback onProceed) {
     if (!isAllAdsEnabled) {
       debugPrint("AdManager: All ads disabled via Remote Config.");
@@ -395,23 +457,26 @@ class AdManager {
     final customEnabled = isCustomAdsEnabled;
     final admobEnabled = isAdmobAdsEnabled;
 
+    debugPrint("AdManager: showAdWithCallback -> customEnabled=$customEnabled, admobEnabled=$admobEnabled");
+
+    // Case 1: Neither is enabled -> Proceed immediately
     if (!customEnabled && !admobEnabled) {
       debugPrint("AdManager: Both custom and AdMob ads disabled.");
       onProceed();
       return;
     }
 
+    // Case 2: Only AdMob is enabled (custom WebViews are disabled) -> Show ONLY Interstitial Ad
     if (!customEnabled && admobEnabled) {
-      // Custom ads disabled: Show AdMob Interstitial ad directly
-      debugPrint("AdManager: Custom ads disabled, showing Interstitial Ad directly.");
+      debugPrint("AdManager: Custom ads disabled, showing ONLY Interstitial Ad.");
       _showAdMobInterstitial(onProceed);
       return;
     }
 
-    // Custom ads enabled: Trigger 2x Webviews
+    // Case 3 & 4: Custom ads enabled -> Show 2x Webviews first
     final link = adLink;
     _isShowingAd = true;
-    debugPrint("AdManager: Triggering 2x Webview sequence (1st time)");
+    debugPrint("AdManager: Custom ads enabled, starting 2x Webview sequence (1st time)");
 
     // 1st Webview
     Navigator.push(
@@ -440,6 +505,7 @@ class AdManager {
           return;
         }
 
+        // After 2nd Webview: If AdMob is also enabled, show Interstitial Ad; otherwise proceed
         if (admobEnabled) {
           debugPrint("AdManager: 2nd Webview closed, triggering Interstitial Ad");
           _showAdMobInterstitial(onProceed);
@@ -451,5 +517,6 @@ class AdManager {
     });
   }
 }
+
 
 
