@@ -86,6 +86,10 @@ class _AppBannerAdState extends State<AppBannerAd> {
 
   @override
   Widget build(BuildContext context) {
+    if (!AdManager.isCustomAdsEnabled) {
+      return const SizedBox.shrink();
+    }
+
     final borderCol = widget.borderColor ??
         AppColors.accentCyan.withValues(alpha: 0.35);
 

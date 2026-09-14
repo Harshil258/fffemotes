@@ -18,8 +18,31 @@ void main() async {
   runApp(const FFEmotesApp());
 }
 
-class FFEmotesApp extends StatelessWidget {
+class FFEmotesApp extends StatefulWidget {
   const FFEmotesApp({super.key});
+
+  @override
+  State<FFEmotesApp> createState() => _FFEmotesAppState();
+}
+
+class _FFEmotesAppState extends State<FFEmotesApp> {
+  late final AppLifecycleListener _lifecycleListener;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        AdManager.showAppOpenAdIfAvailable();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -12,10 +12,19 @@ class AdManager {
   static InterstitialAd? _interstitialAd;
   static bool _isAdLoading = false;
 
+  // App Open Ad variables
+  static AppOpenAd? _appOpenAd;
+  static bool _isAppOpenAdLoading = false;
+  static DateTime? _appOpenLoadTime;
+  static bool _isShowingAd = false; // Flag to prevent multiple full-screen ads overlapping
+
   // In-memory cache of parsed ads_config JSON
   static Map<String, dynamic> _configMap = {};
 
   static const Map<String, dynamic> _defaultConfig = {
+    'show_all_ads': true,
+    'show_admob_ads': true,
+    'show_custom_ads': true,
     'ad_interval': 1,
     'ad_link': 'https://ffapp2.fingameon.com/',
     'privacy_policy_url':
@@ -31,6 +40,19 @@ class AdManager {
     'native_id':
         '/22846411849,23364074845/23364074845_com.master.fffskin_native',
   };
+
+  /// Helper to reliably parse booleans from bool, int, or string
+  static bool _toBool(dynamic val, bool defaultVal) {
+    if (val == null) return defaultVal;
+    if (val is bool) return val;
+    if (val is num) return val != 0;
+    if (val is String) {
+      final lower = val.trim().toLowerCase();
+      if (lower == 'true' || lower == '1' || lower == 'yes' || lower == 'on') return true;
+      if (lower == 'false' || lower == '0' || lower == 'no' || lower == 'off') return false;
+    }
+    return defaultVal;
+  }
 
   /// Initialize Firebase Core, Remote Config, and AdMob SDK
   static Future<void> initialize() async {
@@ -50,6 +72,9 @@ class AdManager {
 
       await remoteConfig.setDefaults({
         'ads_config': jsonEncode(_defaultConfig),
+        'show_all_ads': true,
+        'show_admob_ads': true,
+        'show_custom_ads': true,
         'ad_interval': 1,
         'ad_link': _defaultConfig['ad_link'],
         'privacy_policy_url': _defaultConfig['privacy_policy_url'],
@@ -74,7 +99,10 @@ class AdManager {
     try {
       await MobileAds.instance.initialize();
       debugPrint("AdManager: Google Mobile Ads successfully initialized.");
-      loadInterstitialAd();
+      if (isAllAdsEnabled && isAdmobAdsEnabled) {
+        loadInterstitialAd();
+        loadAppOpenAd();
+      }
     } catch (e) {
       debugPrint("AdManager: Google Mobile Ads initialization error: $e");
     }
@@ -115,6 +143,36 @@ class AdManager {
       debugPrint("AdManager: Error parsing remote config: $e");
     }
   }
+
+  // ── Remote Config Ad Control Flags (Switches) ──────────────────────────
+
+  /// Master Switch: Are all ads enabled?
+  static bool get isAllAdsEnabled {
+    _parseRemoteConfig();
+    return _toBool(_configMap['show_all_ads'], true);
+  }
+
+  /// Switch: Are AdMob / GAM ads enabled?
+  static bool get isAdmobAdsEnabled {
+    if (!isAllAdsEnabled) return false;
+    _parseRemoteConfig();
+    return _toBool(
+      _configMap['show_admob_ads'] ?? _configMap['is_admob_enabled'],
+      true,
+    );
+  }
+
+  /// Switch: Are other / custom ads enabled (2x WebViews, custom banners)?
+  static bool get isCustomAdsEnabled {
+    if (!isAllAdsEnabled) return false;
+    _parseRemoteConfig();
+    return _toBool(
+      _configMap['show_custom_ads'] ?? _configMap['show_other_ads'] ?? _configMap['is_custom_ads_enabled'],
+      true,
+    );
+  }
+
+  // ── URLs & Ad Unit IDs ──────────────────────────────────────────────────
 
   /// Get the target link/url for WebView
   static String get adLink {
@@ -175,8 +233,11 @@ class AdManager {
     return 1;
   }
 
-  /// Preload AdMob Interstitial Ad if ID is provided
+  // ── Interstitial Ad Logic ───────────────────────────────────────────────
+
+  /// Preload AdMob Interstitial Ad if ID is provided and AdMob ads are enabled
   static void loadInterstitialAd() {
+    if (!isAllAdsEnabled || !isAdmobAdsEnabled) return;
     final adUnitId = interstitialId;
     if (adUnitId.isEmpty) {
       debugPrint("AdManager: interstitial_id is empty, skipping Interstitial Ad load.");
@@ -206,6 +267,10 @@ class AdManager {
 
   /// Show Interstitial Ad with callback on completion
   static void _showAdMobInterstitial(VoidCallback onComplete) {
+    if (!isAllAdsEnabled || !isAdmobAdsEnabled) {
+      onComplete();
+      return;
+    }
     final adUnitId = interstitialId;
     if (adUnitId.isEmpty) {
       debugPrint("AdManager: interstitial_id is empty, skipping Interstitial Ad.");
@@ -215,9 +280,11 @@ class AdManager {
 
     if (_interstitialAd != null) {
       debugPrint("AdManager: Displaying Interstitial Ad...");
+      _isShowingAd = true;
       _interstitialAd!.fullScreenContentCallback = FullScreenContentCallback(
         onAdDismissedFullScreenContent: (ad) {
           debugPrint("AdManager: Interstitial dismissed by user.");
+          _isShowingAd = false;
           ad.dispose();
           _interstitialAd = null;
           loadInterstitialAd();
@@ -225,6 +292,7 @@ class AdManager {
         },
         onAdFailedToShowFullScreenContent: (ad, error) {
           debugPrint("AdManager: Interstitial failed to display: $error");
+          _isShowingAd = false;
           ad.dispose();
           _interstitialAd = null;
           loadInterstitialAd();
@@ -239,9 +307,110 @@ class AdManager {
     }
   }
 
-  /// Trigger the 2x Webview + Interstitial Ad sequence, then execute [onProceed]
+  // ── App Open Ad Logic ───────────────────────────────────────────────────
+
+  /// Preload App Open Ad if enabled and ID is provided
+  static void loadAppOpenAd() {
+    if (!isAllAdsEnabled || !isAdmobAdsEnabled) return;
+    final adUnitId = appOpenId;
+    if (adUnitId.isEmpty) {
+      debugPrint("AdManager: app_open_id is empty, skipping App Open Ad load.");
+      return;
+    }
+    if (_isAppOpenAdLoading || isAppOpenAdAvailable) return;
+    _isAppOpenAdLoading = true;
+    debugPrint("AdManager: Loading App Open Ad: $adUnitId");
+
+    AppOpenAd.load(
+      adUnitId: adUnitId,
+      request: const AdRequest(),
+      adLoadCallback: AppOpenAdLoadCallback(
+        onAdLoaded: (ad) {
+          debugPrint("AdManager: App Open Ad successfully loaded.");
+          _appOpenAd = ad;
+          _isAppOpenAdLoading = false;
+          _appOpenLoadTime = DateTime.now();
+        },
+        onAdFailedToLoad: (error) {
+          debugPrint("AdManager: App Open Ad failed to load: $error");
+          _appOpenAd = null;
+          _isAppOpenAdLoading = false;
+        },
+      ),
+    );
+  }
+
+  /// Check if a cached App Open Ad is available and not expired (< 4 hours)
+  static bool get isAppOpenAdAvailable {
+    if (_appOpenAd == null || _appOpenLoadTime == null) return false;
+    return DateTime.now().difference(_appOpenLoadTime!).inHours < 4;
+  }
+
+  /// Show App Open Ad if ready
+  static void showAppOpenAdIfAvailable({VoidCallback? onComplete}) {
+    if (!isAllAdsEnabled || !isAdmobAdsEnabled || _isShowingAd) {
+      onComplete?.call();
+      return;
+    }
+
+    if (!isAppOpenAdAvailable) {
+      loadAppOpenAd();
+      onComplete?.call();
+      return;
+    }
+
+    _isShowingAd = true;
+    debugPrint("AdManager: Displaying App Open Ad...");
+    _appOpenAd!.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (ad) {
+        debugPrint("AdManager: App Open Ad dismissed by user.");
+        _isShowingAd = false;
+        ad.dispose();
+        _appOpenAd = null;
+        loadAppOpenAd();
+        onComplete?.call();
+      },
+      onAdFailedToShowFullScreenContent: (ad, error) {
+        debugPrint("AdManager: App Open Ad failed to show: $error");
+        _isShowingAd = false;
+        ad.dispose();
+        _appOpenAd = null;
+        loadAppOpenAd();
+        onComplete?.call();
+      },
+    );
+    _appOpenAd!.show();
+  }
+
+  // ── Unified Ad Orchestration ───────────────────────────────────────────
+
+  /// Trigger the Ad sequence respecting Remote Config flags, then execute [onProceed]
   static void showAdWithCallback(BuildContext context, VoidCallback onProceed) {
+    if (!isAllAdsEnabled) {
+      debugPrint("AdManager: All ads disabled via Remote Config.");
+      onProceed();
+      return;
+    }
+
+    final customEnabled = isCustomAdsEnabled;
+    final admobEnabled = isAdmobAdsEnabled;
+
+    if (!customEnabled && !admobEnabled) {
+      debugPrint("AdManager: Both custom and AdMob ads disabled.");
+      onProceed();
+      return;
+    }
+
+    if (!customEnabled && admobEnabled) {
+      // Custom ads disabled: Show AdMob Interstitial ad directly
+      debugPrint("AdManager: Custom ads disabled, showing Interstitial Ad directly.");
+      _showAdMobInterstitial(onProceed);
+      return;
+    }
+
+    // Custom ads enabled: Trigger 2x Webviews
     final link = adLink;
+    _isShowingAd = true;
     debugPrint("AdManager: Triggering 2x Webview sequence (1st time)");
 
     // 1st Webview
@@ -252,6 +421,7 @@ class AdManager {
       ),
     ).then((_) {
       if (!context.mounted) {
+        _isShowingAd = false;
         onProceed();
         return;
       }
@@ -264,11 +434,22 @@ class AdManager {
           builder: (_) => InterstitialAdScreen(url: link),
         ),
       ).then((_) {
-        debugPrint("AdManager: 2nd Webview closed, triggering Interstitial Ad");
-        // Show Interstitial Ad (skipped if interstitial_id is empty)
-        _showAdMobInterstitial(onProceed);
+        _isShowingAd = false;
+        if (!context.mounted) {
+          onProceed();
+          return;
+        }
+
+        if (admobEnabled) {
+          debugPrint("AdManager: 2nd Webview closed, triggering Interstitial Ad");
+          _showAdMobInterstitial(onProceed);
+        } else {
+          debugPrint("AdManager: 2nd Webview closed, AdMob ads disabled, proceeding.");
+          onProceed();
+        }
       });
     });
   }
 }
+
 
