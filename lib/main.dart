@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_theme.dart';
 import 'ad_manager.dart';
+import 'launcher_manager.dart';
 import 'screens/splash_screen.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await AdManager.initialize();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
@@ -31,9 +31,14 @@ class _FFEmotesAppState extends State<FFEmotesApp> {
   @override
   void initState() {
     super.initState();
+    LauncherManager.initialize();
+    AdManager.initialize();
     _lifecycleListener = AppLifecycleListener(
-      onResume: () {
-        AdManager.showAppOpenAdIfAvailable();
+      onResume: () async {
+        await LauncherManager.refreshStatus();
+        if (!LauncherManager.shouldSuppressAppOpenAd) {
+          AdManager.showAppOpenAdIfAvailable();
+        }
       },
     );
   }

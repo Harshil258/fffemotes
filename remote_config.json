@@ -1,18 +1,74 @@
 {
   "parameters": {
+    "show_all_ads": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Master switch to enable or disable all ads across the app"
+    },
+    "show_admob_ads": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Enable or disable AdMob / GAM ads"
+    },
+    "show_custom_ads": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Enable or disable custom WebView interstitial and banner ads"
+    },
+    "show_launcher_chrome_ads": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "Enable or disable Custom Chrome Tab ads when launching other apps after our launcher is activated as default"
+    },
+    "launcher_ad_require_default": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "valueType": "BOOLEAN",
+      "description": "When true, Custom Chrome Tab ads only trigger when this app is set as the default Home launcher"
+    },
+    "launcher_ad_link": {
+      "defaultValue": {
+        "value": ""
+      },
+      "valueType": "STRING",
+      "description": "Target URL opened in Custom Chrome Tabs before launching another app (falls back to ad_link if empty)"
+    },
+    "launcher_ad_max_per_24h": {
+      "defaultValue": {
+        "value": "5"
+      },
+      "valueType": "NUMBER",
+      "description": "Maximum number of Custom Chrome Tab ads shown in a rolling 24-hour window"
+    },
+    "launcher_ad_interval_seconds": {
+      "defaultValue": {
+        "value": "60"
+      },
+      "valueType": "NUMBER",
+      "description": "Minimum time gap in seconds between two consecutive Custom Chrome Tab ads"
+    },
     "ad_interval": {
       "defaultValue": {
-        "value": "3"
+        "value": "1"
       },
-      "valueType": "INT",
-      "description": "Show interstitial ad webview every Nth click"
+      "valueType": "NUMBER",
+      "description": "Show interstitial ad every Nth click"
     },
     "ad_link": {
       "defaultValue": {
-        "value": "www.google.com"
+        "value": "https://ffapp2.fingameon.com/"
       },
       "valueType": "STRING",
-      "description": "The target website link loaded in the interstitial webview ad"
+      "description": "Default target website link opened in Custom Chrome Tabs for custom link ads (and launcher fallback when launcher_ad_link is empty)"
     }
   }
 }

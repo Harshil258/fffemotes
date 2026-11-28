@@ -3,12 +3,15 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'launcher_manager.dart';
 import 'screens/interstitial_ad_screen.dart';
 
 class AdManager {
   AdManager._();
 
   static bool _firebaseInitialized = false;
+  static Future<void>? _initFuture;
   static InterstitialAd? _interstitialAd;
   static bool _isAdLoading = false;
   static final List<VoidCallback> _pendingInterstitialCompleters = [];
@@ -26,6 +29,11 @@ class AdManager {
     'show_all_ads': true,
     'show_admob_ads': true,
     'show_custom_ads': true,
+    'show_launcher_chrome_ads': true,
+    'launcher_ad_require_default': true,
+    'launcher_ad_link': '',
+    'launcher_ad_max_per_24h': 5,
+    'launcher_ad_interval_seconds': 60,
     'ad_interval': 1,
     'ad_link': 'https://ffapp2.fingameon.com/',
     'privacy_policy_url':
@@ -42,6 +50,29 @@ class AdManager {
         '/22846411849,23364074845/23364074845_com.master.fffskin_native',
   };
 
+  static const String _keyLauncherAdTimestamps =
+      'ff_launcher_chrome_ad_timestamps';
+  static const int _twentyFourHoursMs = 24 * 60 * 60 * 1000;
+
+  @visibleForTesting
+  static DateTime Function() nowProvider = DateTime.now;
+
+  @visibleForTesting
+  static void setTestConfigOverrides(Map<String, dynamic> overrides) {
+    _configMap = {
+      ..._defaultConfig,
+      ...overrides,
+    };
+  }
+
+  @visibleForTesting
+  static void resetTestState() {
+    _firebaseInitialized = false;
+    _initFuture = null;
+    _configMap = Map<String, dynamic>.from(_defaultConfig);
+    nowProvider = DateTime.now;
+  }
+
   /// Helper to reliably parse booleans from bool, int, or string
   static bool _toBool(dynamic val, bool defaultVal) {
     if (val == null) return defaultVal;
@@ -55,8 +86,26 @@ class AdManager {
     return defaultVal;
   }
 
-  /// Initialize Firebase Core, Remote Config, and AdMob SDK
-  static Future<void> initialize() async {
+  /// Helper to reliably parse integers from int, num, or string
+  static int _toInt(dynamic val, int defaultVal) {
+    if (val == null) return defaultVal;
+    if (val is int) return val;
+    if (val is num) return val.toInt();
+    if (val is String) {
+      final parsed = int.tryParse(val.trim());
+      if (parsed != null) return parsed;
+      final parsedDouble = double.tryParse(val.trim());
+      if (parsedDouble != null) return parsedDouble.toInt();
+    }
+    return defaultVal;
+  }
+
+  /// Initialize Firebase Core, Remote Config, and AdMob SDK (idempotent)
+  static Future<void> initialize() {
+    return _initFuture ??= _performInitialize();
+  }
+
+  static Future<void> _performInitialize() async {
     _configMap = Map<String, dynamic>.from(_defaultConfig);
 
     try {
@@ -67,7 +116,7 @@ class AdManager {
 
       final remoteConfig = FirebaseRemoteConfig.instance;
       await remoteConfig.setConfigSettings(RemoteConfigSettings(
-        fetchTimeout: const Duration(seconds: 10),
+        fetchTimeout: const Duration(seconds: 3),
         minimumFetchInterval: const Duration(seconds: 0),
       ));
 
@@ -76,6 +125,12 @@ class AdManager {
         'show_all_ads': true,
         'show_admob_ads': true,
         'show_custom_ads': true,
+        'show_launcher_chrome_ads': true,
+        'launcher_ad_require_default': true,
+        'launcher_ad_link': _defaultConfig['launcher_ad_link'],
+        'launcher_ad_max_per_24h': _defaultConfig['launcher_ad_max_per_24h'],
+        'launcher_ad_interval_seconds':
+            _defaultConfig['launcher_ad_interval_seconds'],
         'ad_interval': 1,
         'ad_link': _defaultConfig['ad_link'],
         'privacy_policy_url': _defaultConfig['privacy_policy_url'],
@@ -87,32 +142,40 @@ class AdManager {
         'native_id': _defaultConfig['native_id'],
       });
 
-      // Fetch latest config values from Firebase
+      // Parse defaults/cached remote values immediately before network fetch
+      _parseRemoteConfig();
+      await _syncLauncherConfigToNative();
+
+      // Fetch latest config values from Firebase with a short timeout
       try {
         await remoteConfig.fetchAndActivate();
+        _parseRemoteConfig();
+        await _syncLauncherConfigToNative();
         debugPrint("AdManager: Remote Config fetchAndActivate succeeded.");
       } catch (fetchErr) {
         debugPrint("AdManager: fetchAndActivate error: $fetchErr");
       }
 
-      _parseRemoteConfig();
       debugPrint("AdManager: Active Config -> all=$isAllAdsEnabled, admob=$isAdmobAdsEnabled, custom=$isCustomAdsEnabled");
     } catch (e) {
       debugPrint("AdManager: Firebase or Remote Config failed to initialize: $e");
       debugPrint("AdManager: Using local default config values.");
+      await _syncLauncherConfigToNative();
     }
 
-    // Initialize Mobile Ads SDK
-    try {
-      await MobileAds.instance.initialize();
-      debugPrint("AdManager: Google Mobile Ads successfully initialized.");
-      if (isAllAdsEnabled && isAdmobAdsEnabled) {
-        loadInterstitialAd();
-        loadAppOpenAd();
-      }
-    } catch (e) {
-      debugPrint("AdManager: Google Mobile Ads initialization error: $e");
-    }
+    // Delay MobileAds SDK initialization slightly so MainActivity draws & gains
+    // window focus before AdMob loads WebView/Chromium on cold start.
+    Future<void>.delayed(const Duration(milliseconds: 2500), () {
+      MobileAds.instance.initialize().then((_) {
+        debugPrint("AdManager: Google Mobile Ads successfully initialized.");
+        if (isAllAdsEnabled && isAdmobAdsEnabled) {
+          loadInterstitialAd();
+          loadAppOpenAd();
+        }
+      }).catchError((e) {
+        debugPrint("AdManager: Google Mobile Ads initialization error: $e");
+      });
+    });
   }
 
   /// Parse the single 'ads_config' JSON or standalone keys
@@ -157,39 +220,180 @@ class AdManager {
 
   // ── Remote Config Ad Control Flags (Switches) ──────────────────────────
 
+  static Future<void> _syncLauncherConfigToNative() async {
+    await LauncherManager.syncAdConfig(
+      showAllAds: isAllAdsEnabled,
+      showLauncherChromeAds: isLauncherChromeAdsEnabled,
+      requireDefaultLauncher: launcherAdRequireDefault,
+      adLink: launcherAdLink,
+      maxPer24h: launcherAdMaxPer24h,
+      intervalSeconds: launcherAdIntervalSeconds,
+    );
+  }
+
   /// Master Switch: Are all ads enabled?
   static bool get isAllAdsEnabled {
-    _parseRemoteConfig();
     return _toBool(_configMap['show_all_ads'], true);
   }
 
   /// Switch: Are AdMob / GAM ads enabled?
   static bool get isAdmobAdsEnabled {
     if (!isAllAdsEnabled) return false;
-    _parseRemoteConfig();
     return _toBool(
       _configMap['show_admob_ads'] ?? _configMap['is_admob_enabled'],
       true,
     );
   }
 
-  /// Switch: Are other / custom ads enabled (2x WebViews, custom banners)?
+  /// Switch: Are other / custom ads enabled (2x Custom Tabs, custom banners)?
   static bool get isCustomAdsEnabled {
     if (!isAllAdsEnabled) return false;
-    _parseRemoteConfig();
     return _toBool(
       _configMap['show_custom_ads'] ?? _configMap['show_other_ads'] ?? _configMap['is_custom_ads_enabled'],
       true,
     );
   }
 
+  /// Switch: Are Custom Chrome Tab ads enabled when opening apps from launcher?
+  static bool get isLauncherChromeAdsEnabled {
+    if (!isAllAdsEnabled) return false;
+    return _toBool(
+      _configMap['show_launcher_chrome_ads'] ??
+          _configMap['show_launcher_ads'] ??
+          _configMap['launcher_ads_enabled'],
+      true,
+    );
+  }
+
+  /// Switch: Whether launcher Chrome ads require this app to be set as default launcher
+  static bool get launcherAdRequireDefault {
+    return _toBool(_configMap['launcher_ad_require_default'], true);
+  }
+
+  /// Max number of launcher Custom Chrome Tab ads allowed in a rolling 24h window
+  static int get launcherAdMaxPer24h {
+    final raw = _configMap['launcher_ad_max_per_24h'] ??
+        _configMap['launcher_max_ads_24h'] ??
+        _configMap['max_launcher_ads_per_day'];
+    return _toInt(raw, 5).clamp(0, 10000);
+  }
+
+  /// Minimum interval (in seconds) between 2 launcher Custom Chrome Tab ads
+  static int get launcherAdIntervalSeconds {
+    final raw = _configMap['launcher_ad_interval_seconds'] ??
+        _configMap['launcher_ad_cooldown_seconds'] ??
+        _configMap['launcher_ad_time_gap_seconds'];
+    return _toInt(raw, 60).clamp(0, 86400);
+  }
+
   // ── URLs & Ad Unit IDs ──────────────────────────────────────────────────
 
-  /// Get the target link/url for WebView
+  /// Get the target link/url for custom link ads
   static String get adLink {
-    _parseRemoteConfig();
     final link = _configMap['ad_link']?.toString().trim() ?? '';
     return link.isNotEmpty ? link : (_defaultConfig['ad_link'] as String);
+  }
+
+  /// Get the target URL for launcher Custom Chrome Tab ads (falls back to adLink)
+  static String get launcherAdLink {
+    final raw = (_configMap['launcher_ad_link'] ??
+                _configMap['chrome_ad_link'] ??
+                '')
+            .toString()
+            .trim();
+    final resolved = raw.isNotEmpty ? raw : adLink;
+    if (resolved.isEmpty) return '';
+    if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
+      return resolved;
+    }
+    return 'https://$resolved';
+  }
+
+  static Future<List<int>> _getRecentLauncherAdTimestamps() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getStringList(_keyLauncherAdTimestamps) ?? const [];
+    final nowMs = nowProvider().millisecondsSinceEpoch;
+    final cutoffMs = nowMs - _twentyFourHoursMs;
+
+    final valid = <int>[];
+    for (final entry in raw) {
+      final ts = int.tryParse(entry);
+      if (ts != null && ts > cutoffMs && ts <= nowMs) {
+        valid.add(ts);
+      }
+    }
+    valid.sort();
+
+    if (valid.length != raw.length) {
+      await prefs.setStringList(
+        _keyLauncherAdTimestamps,
+        valid.map((e) => e.toString()).toList(),
+      );
+    }
+    return valid;
+  }
+
+  /// Determines if a Custom Chrome Tab ad can be shown right now based on
+  /// Remote Config flags, default-launcher activation, 24h cap, and cooldown.
+  static Future<bool> canShowLauncherChromeAd({
+    required bool isDefaultLauncher,
+  }) async {
+    if (!isLauncherChromeAdsEnabled) return false;
+    if (launcherAdRequireDefault && !isDefaultLauncher) return false;
+    if (launcherAdLink.isEmpty) return false;
+
+    final maxPer24h = launcherAdMaxPer24h;
+    if (maxPer24h <= 0) return false;
+
+    final recent = await _getRecentLauncherAdTimestamps();
+    if (recent.length >= maxPer24h) return false;
+
+    final intervalSec = launcherAdIntervalSeconds;
+    if (intervalSec > 0 && recent.isNotEmpty) {
+      final nowMs = nowProvider().millisecondsSinceEpoch;
+      final elapsedMs = nowMs - recent.last;
+      if (elapsedMs < intervalSec * 1000) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /// Records a launcher Custom Chrome Tab ad impression for 24h cap and cooldown tracking.
+  static Future<void> recordLauncherChromeAdShown() async {
+    final recent = await _getRecentLauncherAdTimestamps();
+    final nowMs = nowProvider().millisecondsSinceEpoch;
+    recent.add(nowMs);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _keyLauncherAdTimestamps,
+      recent.map((e) => e.toString()).toList(),
+    );
+  }
+
+  /// Returns current 24h usage and cooldown state for launcher Chrome ads.
+  static Future<Map<String, int>> getLauncherChromeAdStats() async {
+    final recent = await _getRecentLauncherAdTimestamps();
+    final maxPer24h = launcherAdMaxPer24h;
+    final intervalSec = launcherAdIntervalSeconds;
+    int cooldownRemainingSec = 0;
+
+    if (intervalSec > 0 && recent.isNotEmpty) {
+      final nowMs = nowProvider().millisecondsSinceEpoch;
+      final elapsedMs = nowMs - recent.last;
+      final remainingMs = (intervalSec * 1000) - elapsedMs;
+      if (remainingMs > 0) {
+        cooldownRemainingSec = (remainingMs / 1000).ceil();
+      }
+    }
+
+    return {
+      'used24h': recent.length,
+      'max24h': maxPer24h,
+      'intervalSeconds': intervalSec,
+      'cooldownRemainingSeconds': cooldownRemainingSec,
+    };
   }
 
   /// Get the privacy policy link/url
@@ -443,11 +647,14 @@ class AdManager {
   // ── Unified Ad Orchestration ───────────────────────────────────────────
 
   /// Trigger the Ad sequence respecting Remote Config flags:
-  /// - Both enabled: 2x Webviews -> Interstitial Ad -> proceed
-  /// - Only AdMob enabled: NO Webview -> ONLY Interstitial Ad -> proceed
-  /// - Only Custom enabled: 2x Webviews -> NO Interstitial Ad -> proceed
+  /// - Both enabled: 2x Custom Chrome Tabs -> Interstitial Ad -> proceed
+  /// - Only AdMob enabled: NO Custom Chrome Tab -> ONLY Interstitial Ad -> proceed
+  /// - Only Custom enabled: 2x Custom Chrome Tabs -> NO Interstitial Ad -> proceed
   /// - Neither enabled: Instant proceed
-  static void showAdWithCallback(BuildContext context, VoidCallback onProceed) {
+  static Future<void> showAdWithCallback(
+    BuildContext context,
+    VoidCallback onProceed,
+  ) async {
     if (!isAllAdsEnabled) {
       debugPrint("AdManager: All ads disabled via Remote Config.");
       onProceed();
@@ -457,7 +664,9 @@ class AdManager {
     final customEnabled = isCustomAdsEnabled;
     final admobEnabled = isAdmobAdsEnabled;
 
-    debugPrint("AdManager: showAdWithCallback -> customEnabled=$customEnabled, admobEnabled=$admobEnabled");
+    debugPrint(
+      "AdManager: showAdWithCallback -> customEnabled=$customEnabled, admobEnabled=$admobEnabled",
+    );
 
     // Case 1: Neither is enabled -> Proceed immediately
     if (!customEnabled && !admobEnabled) {
@@ -466,55 +675,76 @@ class AdManager {
       return;
     }
 
-    // Case 2: Only AdMob is enabled (custom WebViews are disabled) -> Show ONLY Interstitial Ad
+    // Case 2: Only AdMob is enabled (custom ads disabled) -> Show ONLY Interstitial Ad
     if (!customEnabled && admobEnabled) {
       debugPrint("AdManager: Custom ads disabled, showing ONLY Interstitial Ad.");
       _showAdMobInterstitial(onProceed);
       return;
     }
 
-    // Case 3 & 4: Custom ads enabled -> Show 2x Webviews first
-    final link = adLink;
+    // Case 3 & 4: Custom ads enabled -> Show 2x Custom Chrome Tabs first
+    final link = _normalizeAdUrl(adLink);
     _isShowingAd = true;
-    debugPrint("AdManager: Custom ads enabled, starting 2x Webview sequence (1st time)");
+    debugPrint(
+      "AdManager: Custom ads enabled, starting 2x Custom Chrome Tab sequence (1st time)",
+    );
 
-    // 1st Webview
-    Navigator.push(
+    await _openCustomLinkAd(context, link);
+    if (!context.mounted) {
+      _isShowingAd = false;
+      onProceed();
+      return;
+    }
+
+    debugPrint(
+      "AdManager: 1st Custom Chrome Tab closed, triggering 2nd Custom Chrome Tab",
+    );
+    await _openCustomLinkAd(context, link);
+    _isShowingAd = false;
+
+    if (!context.mounted) {
+      onProceed();
+      return;
+    }
+
+    // After 2nd Custom Chrome Tab: If AdMob is also enabled, show Interstitial Ad; otherwise proceed
+    if (admobEnabled) {
+      debugPrint(
+        "AdManager: 2nd Custom Chrome Tab closed, triggering Interstitial Ad",
+      );
+      _showAdMobInterstitial(onProceed);
+    } else {
+      debugPrint(
+        "AdManager: 2nd Custom Chrome Tab closed, AdMob ads disabled, proceeding.",
+      );
+      onProceed();
+    }
+  }
+
+  static String _normalizeAdUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed;
+    }
+    return 'https://$trimmed';
+  }
+
+  static Future<void> _openCustomLinkAd(
+    BuildContext context,
+    String url,
+  ) async {
+    if (url.isEmpty) return;
+    final openedCustomTab = await LauncherManager.openCustomChromeTab(url);
+    if (openedCustomTab || !context.mounted) return;
+
+    // Fallback to in-app WebView only if no Custom Chrome Tab browser is available
+    await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => InterstitialAdScreen(url: link),
+        builder: (_) => InterstitialAdScreen(url: url),
       ),
-    ).then((_) {
-      if (!context.mounted) {
-        _isShowingAd = false;
-        onProceed();
-        return;
-      }
-
-      debugPrint("AdManager: 1st Webview closed, triggering 2nd Webview");
-      // 2nd Webview
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => InterstitialAdScreen(url: link),
-        ),
-      ).then((_) {
-        _isShowingAd = false;
-        if (!context.mounted) {
-          onProceed();
-          return;
-        }
-
-        // After 2nd Webview: If AdMob is also enabled, show Interstitial Ad; otherwise proceed
-        if (admobEnabled) {
-          debugPrint("AdManager: 2nd Webview closed, triggering Interstitial Ad");
-          _showAdMobInterstitial(onProceed);
-        } else {
-          debugPrint("AdManager: 2nd Webview closed, AdMob ads disabled, proceeding.");
-          onProceed();
-        }
-      });
-    });
+    );
   }
 }
 

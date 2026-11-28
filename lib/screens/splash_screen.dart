@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../app_theme.dart';
 import '../app_data.dart';
 import '../ad_manager.dart';
+import '../launcher_manager.dart';
 import '../widgets/app_banner_ad.dart';
 import 'language_selection_screen.dart';
 import 'home_screen.dart';
@@ -35,24 +36,38 @@ class _SplashScreenState extends State<SplashScreen>
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
 
-    // Auto-navigate after 1 second
-    Future.delayed(const Duration(seconds: 1), () async {
-      if (!mounted) return;
-      final isFirstTime = await AppData.isFirstTimeLaunch();
+    // Wait for minimum splash delay + startup initialization without blocking frame 1
+    _bootstrapAndNavigate();
+  }
 
-      if (mounted) {
-        AdManager.showAdWithCallback(context, () {
-          if (mounted) {
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(
-                builder: (_) => isFirstTime
-                    ? const LanguageSelectionScreen(isInitialLaunch: true)
-                    : const HomeScreen(),
-              ),
-            );
-          }
-        });
-      }
+  Future<void> _bootstrapAndNavigate() async {
+    await Future.wait([
+      Future<void>.delayed(const Duration(seconds: 1)),
+      LauncherManager.initialize().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () {},
+      ),
+      AdManager.initialize().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () {},
+      ),
+    ]);
+    if (!mounted) return;
+    final isFirstTime = await AppData.isFirstTimeLaunch();
+    if (!mounted) return;
+
+    AdManager.showAdWithCallback(context, () {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => isFirstTime
+              ? const LanguageSelectionScreen(isInitialLaunch: true)
+              : const HomeScreen(),
+        ),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        LauncherManager.promptLauncherIfNeeded();
+      });
     });
   }
 

@@ -70,3 +70,10 @@ android {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    implementation("com.android.installreferrer:installreferrer:2.2")
+    implementation("androidx.browser:browser:1.8.0")
+    implementation("com.google.firebase:firebase-config:23.1.0")
+    testImplementation("junit:junit:4.13.2")
+}
