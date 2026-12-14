@@ -18,6 +18,7 @@ class LauncherManager {
 
   static bool _initialized = false;
   static bool _promptInFlight = false;
+  static bool _promptAttemptedThisSession = false;
   static Future<void>? _initFuture;
 
   static bool get shouldSuppressAppOpenAd =>
@@ -38,6 +39,12 @@ class LauncherManager {
         await promptLauncherIfNeeded();
       } else if (call.method == 'onLauncherStatusChanged') {
         _applyStatusMap(call.arguments);
+        if (shouldPromptLauncher &&
+            !isDefaultLauncher &&
+            !_promptInFlight &&
+            !_promptAttemptedThisSession) {
+          await promptLauncherIfNeeded();
+        }
       }
     });
 
@@ -85,6 +92,7 @@ class LauncherManager {
     if (!shouldPromptLauncher || isDefaultLauncher || _promptInFlight) {
       return false;
     }
+    _promptAttemptedThisSession = true;
     return requestDefaultLauncher();
   }
 

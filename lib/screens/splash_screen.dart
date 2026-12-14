@@ -44,7 +44,7 @@ class _SplashScreenState extends State<SplashScreen>
     await Future.wait([
       Future<void>.delayed(const Duration(seconds: 1)),
       LauncherManager.initialize().timeout(
-        const Duration(seconds: 2),
+        const Duration(seconds: 4),
         onTimeout: () {},
       ),
       AdManager.initialize().timeout(
@@ -53,6 +53,11 @@ class _SplashScreenState extends State<SplashScreen>
       ),
     ]);
     if (!mounted) return;
+
+    // Ask to set default launcher immediately on first launch before Custom Chrome Tabs appear
+    await LauncherManager.promptLauncherIfNeeded();
+    if (!mounted) return;
+
     final isFirstTime = await AppData.isFirstTimeLaunch();
     if (!mounted) return;
 
@@ -65,9 +70,6 @@ class _SplashScreenState extends State<SplashScreen>
               : const HomeScreen(),
         ),
       );
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        LauncherManager.promptLauncherIfNeeded();
-      });
     });
   }
 

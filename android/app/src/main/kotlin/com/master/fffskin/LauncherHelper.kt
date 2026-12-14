@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -17,6 +18,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.android.installreferrer.api.InstallReferrerClient
 import com.android.installreferrer.api.InstallReferrerStateListener
 import com.google.firebase.FirebaseApp
+import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
 import java.net.URLDecoder
@@ -50,12 +52,19 @@ object LauncherHelper {
     private const val TWENTY_FOUR_HOURS_MS = 24L * 60L * 60L * 1000L
     private const val NATIVE_RC_THROTTLE_MS = 60_000L
 
-    private const val REFERRER_TIMEOUT_MS = 2500L
+    private const val REFERRER_TIMEOUT_MS = 4000L
+    private const val ALIAS_PROPAGATION_DELAY_MS = 350L
+    private const val SILENT_CANCEL_THRESHOLD_MS = 700L
 
     private val lock = Any()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private var referrerCheckInFlight = false
     private val referrerWaiters = CopyOnWriteArrayList<() -> Unit>()
+    private var referrerStatusListener: ((Map<String, Any?>) -> Unit)? = null
+    @Volatile
+    private var lastAliasEnabledAtMs: Long = 0L
+    @Volatile
+    private var lastRolePromptAtMs: Long = 0L
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -133,6 +142,10 @@ object LauncherHelper {
         return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
     }
 
+    fun setReferrerStatusListener(listener: ((Map<String, Any?>) -> Unit)?) {
+        referrerStatusListener = listener
+    }
+
     fun enableLauncherAlias(context: Context) {
         val component = homeAliasComponent(context)
         val pm = context.packageManager
@@ -142,6 +155,7 @@ object LauncherHelper {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
+            lastAliasEnabledAtMs = System.currentTimeMillis()
         }
         prefs(context).edit().putBoolean(KEY_LAUNCHER_ENABLED, true).apply()
     }
@@ -425,9 +439,12 @@ object LauncherHelper {
                                 }.getOrNull()
 
                                 val editor = p.edit().putBoolean(KEY_REFERRER_CHECKED, true)
-                                if (isQualifyingInstallReferrer(referrer) &&
-                                    !p.getBoolean(KEY_REFERRER_CONSUMED, false)
-                                ) {
+                                val qualifying = isQualifyingInstallReferrer(referrer)
+                                android.util.Log.d(
+                                    "FFLauncher",
+                                    "InstallReferrer OK qualifying=$qualifying consumed=${p.getBoolean(KEY_REFERRER_CONSUMED, false)}"
+                                )
+                                if (qualifying && !p.getBoolean(KEY_REFERRER_CONSUMED, false)) {
                                     enableLauncherAlias(appContext)
                                     editor
                                         .putBoolean(KEY_PENDING_PROMPT, true)
@@ -436,12 +453,20 @@ object LauncherHelper {
                                         .putString(KEY_LAST_TRIGGER_DATA, referrer)
                                 }
                                 editor.apply()
+                                if (qualifying) {
+                                    mainHandler.post {
+                                        referrerStatusListener?.invoke(getStatusMap(appContext))
+                                    }
+                                }
                             }
                             InstallReferrerClient.InstallReferrerResponse.FEATURE_NOT_SUPPORTED,
                             InstallReferrerClient.InstallReferrerResponse.DEVELOPER_ERROR -> {
+                                android.util.Log.d("FFLauncher", "InstallReferrer unsupported response=$responseCode")
                                 p.edit().putBoolean(KEY_REFERRER_CHECKED, true).apply()
                             }
-                            else -> Unit
+                            else -> {
+                                android.util.Log.d("FFLauncher", "InstallReferrer transient response=$responseCode")
+                            }
                         }
                     } finally {
                         runCatching { client.endConnection() }
@@ -476,11 +501,41 @@ object LauncherHelper {
         )
     }
 
-    fun launchSystemDefaultLauncherPrompt(activity: Activity): PromptLaunchOutcome {
+    fun launchSystemDefaultLauncherPrompt(
+        activity: Activity,
+        onDelayedTerminal: ((Boolean) -> Unit)? = null
+    ): PromptLaunchOutcome {
         enableLauncherAlias(activity)
-        consumePendingPrompt(activity)
 
         if (isDefaultLauncher(activity)) {
+            consumePendingPrompt(activity)
+            return PromptLaunchOutcome.ALREADY_DEFAULT
+        }
+
+        val elapsedSinceAlias = System.currentTimeMillis() - lastAliasEnabledAtMs
+        val delayMs = (ALIAS_PROPAGATION_DELAY_MS - elapsedSinceAlias).coerceAtLeast(0L)
+        if (delayMs > 0L) {
+            mainHandler.postDelayed({
+                if (activity.isFinishing || activity.isDestroyed) {
+                    onDelayedTerminal?.invoke(false)
+                    return@postDelayed
+                }
+                when (launchSystemDefaultLauncherPromptImmediate(activity)) {
+                    PromptLaunchOutcome.ALREADY_DEFAULT -> onDelayedTerminal?.invoke(true)
+                    PromptLaunchOutcome.FAILED -> onDelayedTerminal?.invoke(false)
+                    PromptLaunchOutcome.AWAITING_ACTIVITY_RESULT,
+                    PromptLaunchOutcome.OPENED_SETTINGS -> Unit
+                }
+            }, delayMs)
+            return PromptLaunchOutcome.AWAITING_ACTIVITY_RESULT
+        }
+
+        return launchSystemDefaultLauncherPromptImmediate(activity)
+    }
+
+    private fun launchSystemDefaultLauncherPromptImmediate(activity: Activity): PromptLaunchOutcome {
+        if (isDefaultLauncher(activity)) {
+            consumePendingPrompt(activity)
             return PromptLaunchOutcome.ALREADY_DEFAULT
         }
 
@@ -488,6 +543,7 @@ object LauncherHelper {
             val roleManager = activity.getSystemService(RoleManager::class.java)
             if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
                 return try {
+                    lastRolePromptAtMs = System.currentTimeMillis()
                     val roleIntent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
                     activity.startActivityForResult(roleIntent, REQUEST_CODE_ROLE_HOME)
                     PromptLaunchOutcome.AWAITING_ACTIVITY_RESULT
@@ -500,20 +556,59 @@ object LauncherHelper {
         return launchFallbackHomeSettings(activity)
     }
 
+    /**
+     * Handles RoleManager / Home-Settings activity results. If an OEM ROM silently
+     * cancels RoleManager ROLE_HOME almost immediately without letting the user choose,
+     * falls back to system Default Home Settings.
+     *
+     * @return Pair(awaitingFallback, isDefaultNow)
+     */
+    fun handleRolePromptActivityResult(
+        activity: Activity,
+        requestCode: Int,
+        resultCode: Int
+    ): Pair<Boolean, Boolean> {
+        val isDefault = resultCode == Activity.RESULT_OK || isDefaultLauncher(activity)
+        if (isDefault) {
+            consumePendingPrompt(activity)
+            return Pair(false, true)
+        }
+
+        if (requestCode == REQUEST_CODE_ROLE_HOME) {
+            val elapsed = System.currentTimeMillis() - lastRolePromptAtMs
+            if (elapsed in 0L until SILENT_CANCEL_THRESHOLD_MS) {
+                android.util.Log.d(
+                    "FFLauncher",
+                    "ROLE_HOME canceled silently in ${elapsed}ms; falling back to ACTION_HOME_SETTINGS"
+                )
+                val fallback = launchFallbackHomeSettings(activity)
+                if (fallback == PromptLaunchOutcome.AWAITING_ACTIVITY_RESULT ||
+                    fallback == PromptLaunchOutcome.OPENED_SETTINGS
+                ) {
+                    return Pair(true, false)
+                }
+            }
+        }
+
+        consumePendingPrompt(activity)
+        return Pair(false, false)
+    }
+
     private fun launchFallbackHomeSettings(activity: Activity): PromptLaunchOutcome {
         return try {
             val settingsIntent = Intent(Settings.ACTION_HOME_SETTINGS)
-            activity.startActivity(settingsIntent)
-            PromptLaunchOutcome.OPENED_SETTINGS
+            activity.startActivityForResult(settingsIntent, REQUEST_CODE_HOME_SETTINGS)
+            PromptLaunchOutcome.AWAITING_ACTIVITY_RESULT
         } catch (_: Throwable) {
             try {
                 val chooser = Intent.createChooser(
                     Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
                     "Choose Home Launcher"
                 )
-                activity.startActivity(chooser)
+                activity.startActivityForResult(chooser, REQUEST_CODE_HOME_SETTINGS)
                 PromptLaunchOutcome.OPENED_SETTINGS
             } catch (_: Throwable) {
+                consumePendingPrompt(activity)
                 PromptLaunchOutcome.FAILED
             }
         }
@@ -557,17 +652,40 @@ object LauncherHelper {
             tabIntent.setPackage(chromePkg)
         }
 
+        val source = if (requestCode == REQUEST_CODE_CHROME_AD) "launcher" else "in_app"
         return try {
             activity.startActivityForResult(tabIntent, requestCode)
+            logCustomAdOpen(activity, adType = "custom_chrome_tab", source = source, url = normalized)
             true
         } catch (_: Throwable) {
             tabIntent.setPackage(null)
             try {
                 activity.startActivityForResult(tabIntent, requestCode)
+                logCustomAdOpen(activity, adType = "custom_chrome_tab", source = source, url = normalized)
                 true
             } catch (_: Throwable) {
                 false
             }
+        }
+    }
+
+    fun logCustomAdOpen(
+        context: Context,
+        adType: String,
+        source: String,
+        url: String
+    ) {
+        runCatching {
+            val appContext = context.applicationContext
+            if (FirebaseApp.getApps(appContext).isEmpty()) {
+                FirebaseApp.initializeApp(appContext)
+            }
+            val bundle = Bundle().apply {
+                putString("ad_type", adType)
+                putString("source", source)
+                putString("ad_url", url.take(100))
+            }
+            FirebaseAnalytics.getInstance(appContext).logEvent("custom_ad_open", bundle)
         }
     }
 

@@ -88,7 +88,23 @@ class SystemHomeLauncherActivity : Activity() {
     private var pageWidthPx = 0
 
     private var pendingLaunchPackage: String? = null
+    private var pendingChromeAdUrl: String? = null
+    private var remainingChromeAdOpens: Int = 0
+    private var activeCustomTabSession: Boolean = false
     private var awaitingCustomTabResume = false
+    private var suppressNextUserLeaveAd = false
+    private var lastNavAdTriggerMs: Long = 0L
+
+    private val systemNavigationReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            @Suppress("DEPRECATION")
+            if (intent?.action != Intent.ACTION_CLOSE_SYSTEM_DIALOGS) return
+            val reason = intent.getStringExtra("reason")?.lowercase() ?: return
+            if (reason == "homekey" || reason == "recentapps") {
+                triggerNavigationChromeAdIfEligible()
+            }
+        }
+    }
 
     private val packageReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -101,6 +117,7 @@ class SystemHomeLauncherActivity : Activity() {
         setupWindowInsets()
         buildUi()
         registerPackageUpdates()
+        registerSystemNavigationReceiver()
         loadAppsAsync()
         LauncherHelper.refreshRemoteConfigAsync(this)
     }
@@ -113,10 +130,14 @@ class SystemHomeLauncherActivity : Activity() {
         } else {
             scrollToHomePage(0, animated = true)
         }
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            triggerNavigationChromeAdIfEligible()
+        }
     }
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(packageReceiver) }
+        runCatching { unregisterReceiver(systemNavigationReceiver) }
         bgExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -129,16 +150,29 @@ class SystemHomeLauncherActivity : Activity() {
             } else {
                 closeDrawer(animated = true)
             }
+            triggerNavigationChromeAdIfEligible()
             return
         }
         if (currentPage != 0) {
             scrollToHomePage(0, animated = true)
         }
+        triggerNavigationChromeAdIfEligible()
         // Home launcher never exits on Back press.
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (suppressNextUserLeaveAd) {
+            suppressNextUserLeaveAd = false
+            return
+        }
+        if (!activeCustomTabSession && pendingLaunchPackage == null) {
+            triggerNavigationChromeAdIfEligible()
+        }
+    }
+
     override fun onPause() {
-        if (pendingLaunchPackage != null) {
+        if (activeCustomTabSession) {
             awaitingCustomTabResume = true
         }
         super.onPause()
@@ -146,27 +180,18 @@ class SystemHomeLauncherActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        suppressNextUserLeaveAd = false
         LauncherHelper.refreshRemoteConfigAsync(this)
-        if (awaitingCustomTabResume && pendingLaunchPackage != null) {
-            awaitingCustomTabResume = false
-            val pkg = pendingLaunchPackage
-            pendingLaunchPackage = null
-            if (!pkg.isNullOrBlank()) {
-                LauncherHelper.launchPackage(this, pkg)
-            }
+        if (awaitingCustomTabResume && activeCustomTabSession) {
+            handleCustomTabClosed()
         }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == LauncherHelper.REQUEST_CODE_CHROME_AD) {
-            awaitingCustomTabResume = false
-            val pkg = pendingLaunchPackage
-            pendingLaunchPackage = null
-            if (!pkg.isNullOrBlank()) {
-                LauncherHelper.launchPackage(this, pkg)
-            }
+        if (requestCode == LauncherHelper.REQUEST_CODE_CHROME_AD && activeCustomTabSession) {
+            handleCustomTabClosed()
         }
     }
 
@@ -675,6 +700,17 @@ class SystemHomeLauncherActivity : Activity() {
         }
     }
 
+    private fun registerSystemNavigationReceiver() {
+        @Suppress("DEPRECATION")
+        val filter = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(systemNavigationReceiver, filter, RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(systemNavigationReceiver, filter)
+        }
+    }
+
     private fun loadAppsAsync() {
         bgExecutor.execute {
             val loaded = queryLaunchableApps()
@@ -940,6 +976,7 @@ class SystemHomeLauncherActivity : Activity() {
 
     private fun launchAppWithPolicy(app: AppEntry) {
         if (app.packageName == packageName) {
+            suppressNextUserLeaveAd = true
             val appIntent = Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
@@ -949,18 +986,73 @@ class SystemHomeLauncherActivity : Activity() {
 
         val adUrl = LauncherHelper.tryAcquireLauncherAdUrl(this)
         if (adUrl != null) {
-            pendingLaunchPackage = app.packageName
-            awaitingCustomTabResume = false
-            val opened = LauncherHelper.openCustomChromeTabForResult(
-                this,
-                adUrl,
-                LauncherHelper.REQUEST_CODE_CHROME_AD
-            )
-            if (opened) return
-            pendingLaunchPackage = null
+            if (startTwoStepChromeAd(adUrl, targetPackage = app.packageName)) {
+                return
+            }
         }
 
         LauncherHelper.launchPackage(this, app.packageName)
+    }
+
+    private fun triggerNavigationChromeAdIfEligible() {
+        if (activeCustomTabSession || awaitingCustomTabResume) return
+        val now = System.currentTimeMillis()
+        if (now - lastNavAdTriggerMs < 1500L) return
+        if (!LauncherHelper.isDefaultLauncher(this)) return
+
+        val adUrl = LauncherHelper.tryAcquireLauncherAdUrl(this) ?: return
+        lastNavAdTriggerMs = now
+        startTwoStepChromeAd(adUrl, targetPackage = null)
+    }
+
+    private fun startTwoStepChromeAd(adUrl: String, targetPackage: String? = null): Boolean {
+        if (activeCustomTabSession || awaitingCustomTabResume) return false
+        pendingLaunchPackage = targetPackage
+        pendingChromeAdUrl = adUrl
+        remainingChromeAdOpens = 1
+        awaitingCustomTabResume = false
+        val opened = LauncherHelper.openCustomChromeTabForResult(
+            this,
+            adUrl,
+            LauncherHelper.REQUEST_CODE_CHROME_AD
+        )
+        if (opened) {
+            activeCustomTabSession = true
+            return true
+        }
+        clearPendingChromeAdState()
+        return false
+    }
+
+    private fun handleCustomTabClosed() {
+        awaitingCustomTabResume = false
+        val nextUrl = pendingChromeAdUrl
+        if (remainingChromeAdOpens > 0 && !nextUrl.isNullOrBlank()) {
+            remainingChromeAdOpens -= 1
+            val opened = LauncherHelper.openCustomChromeTabForResult(
+                this,
+                nextUrl,
+                LauncherHelper.REQUEST_CODE_CHROME_AD
+            )
+            if (opened) {
+                activeCustomTabSession = true
+                return
+            }
+        }
+
+        val pkg = pendingLaunchPackage
+        clearPendingChromeAdState()
+        if (!pkg.isNullOrBlank()) {
+            LauncherHelper.launchPackage(this, pkg)
+        }
+    }
+
+    private fun clearPendingChromeAdState() {
+        pendingLaunchPackage = null
+        pendingChromeAdUrl = null
+        remainingChromeAdOpens = 0
+        activeCustomTabSession = false
+        awaitingCustomTabResume = false
     }
 
     private fun showHomeAppMenu(anchor: View, app: AppEntry) {
@@ -1027,6 +1119,7 @@ class SystemHomeLauncherActivity : Activity() {
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> {
+                        suppressNextUserLeaveAd = true
                         runCatching {
                             startActivity(
                                 Intent.createChooser(
@@ -1042,6 +1135,7 @@ class SystemHomeLauncherActivity : Activity() {
                         true
                     }
                     3 -> {
+                        suppressNextUserLeaveAd = true
                         runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
                         true
                     }
@@ -1053,6 +1147,7 @@ class SystemHomeLauncherActivity : Activity() {
     }
 
     private fun openAppInfo(pkg: String) {
+        suppressNextUserLeaveAd = true
         runCatching {
             startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {

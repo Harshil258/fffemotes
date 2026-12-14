@@ -46,6 +46,11 @@ class MainActivity : FlutterActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             LauncherHelper.CHANNEL_NAME
         )
+        LauncherHelper.setReferrerStatusListener { status ->
+            mainHandler.post {
+                launcherChannel?.invokeMethod("onLauncherStatusChanged", status)
+            }
+        }
 
         launcherChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -61,12 +66,19 @@ class MainActivity : FlutterActivity() {
                         result.success(LauncherHelper.isDefaultLauncher(this))
                         return@setMethodCallHandler
                     }
-                    when (LauncherHelper.launchSystemDefaultLauncherPrompt(this)) {
+                    when (
+                        LauncherHelper.launchSystemDefaultLauncherPrompt(this) { isDefault ->
+                            pendingRoleResult?.success(isDefault)
+                            pendingRoleResult = null
+                        }
+                    ) {
                         LauncherHelper.PromptLaunchOutcome.ALREADY_DEFAULT -> result.success(true)
                         LauncherHelper.PromptLaunchOutcome.AWAITING_ACTIVITY_RESULT -> {
                             pendingRoleResult = result
                         }
-                        LauncherHelper.PromptLaunchOutcome.OPENED_SETTINGS -> result.success(false)
+                        LauncherHelper.PromptLaunchOutcome.OPENED_SETTINGS -> {
+                            pendingRoleResult = result
+                        }
                         LauncherHelper.PromptLaunchOutcome.FAILED -> result.success(false)
                     }
                 }
@@ -112,7 +124,14 @@ class MainActivity : FlutterActivity() {
         if (requestCode == LauncherHelper.REQUEST_CODE_ROLE_HOME ||
             requestCode == LauncherHelper.REQUEST_CODE_HOME_SETTINGS
         ) {
-            val isDefault = resultCode == Activity.RESULT_OK || LauncherHelper.isDefaultLauncher(this)
+            val (awaitingFallback, isDefault) = LauncherHelper.handleRolePromptActivityResult(
+                this,
+                requestCode,
+                resultCode
+            )
+            if (awaitingFallback) {
+                return
+            }
             pendingRoleResult?.success(isDefault)
             pendingRoleResult = null
             launcherChannel?.invokeMethod(
@@ -143,6 +162,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        LauncherHelper.setReferrerStatusListener(null)
         pendingCustomTabResult?.success(false)
         pendingCustomTabResult = null
         pendingRoleResult?.success(false)

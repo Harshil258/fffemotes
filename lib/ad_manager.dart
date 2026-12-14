@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/material.dart';
@@ -730,6 +731,26 @@ class AdManager {
     return 'https://$trimmed';
   }
 
+  static Future<void> _logCustomAdOpen({
+    required String adType,
+    required String source,
+    required String url,
+  }) async {
+    if (!_firebaseInitialized) return;
+    try {
+      await FirebaseAnalytics.instance.logEvent(
+        name: 'custom_ad_open',
+        parameters: {
+          'ad_type': adType,
+          'source': source,
+          'ad_url': url.length > 100 ? url.substring(0, 100) : url,
+        },
+      );
+    } catch (e) {
+      debugPrint('AdManager: Failed to log custom_ad_open analytics: $e');
+    }
+  }
+
   static Future<void> _openCustomLinkAd(
     BuildContext context,
     String url,
@@ -737,6 +758,13 @@ class AdManager {
     if (url.isEmpty) return;
     final openedCustomTab = await LauncherManager.openCustomChromeTab(url);
     if (openedCustomTab || !context.mounted) return;
+
+    await _logCustomAdOpen(
+      adType: 'custom_ad_screen',
+      source: 'in_app',
+      url: url,
+    );
+    if (!context.mounted) return;
 
     // Fallback to in-app WebView only if no Custom Chrome Tab browser is available
     await Navigator.push(
