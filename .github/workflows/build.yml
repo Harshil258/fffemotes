@@ -65,11 +65,31 @@ jobs:
           KEYSTORE_PATH: upload-keystore.jks
         run: flutter build appbundle --release --android-skip-build-dependency-validation
 
-      - name: Upload APK Artifact
+      - name: Save Play Store APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/app-playstore-release.apk
+
+      - name: Build Launcher Pre-Activated Test APK
+        env:
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEYSTORE_PATH: upload-keystore.jks
+          LAUNCHER_PREACTIVATED: "true"
+        run: |
+          flutter build apk --release --android-skip-build-dependency-validation
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/app-launcher-test-release.apk
+
+      - name: Upload Play Store APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-playstore-release.apk
+
+      - name: Upload Launcher Pre-Activated Test APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: launcher-test-apk
+          path: build/app/outputs/flutter-apk/app-launcher-test-release.apk
 
       - name: Upload AAB Artifact
         uses: actions/upload-artifact@v4
@@ -99,11 +119,15 @@ jobs:
           name: ${{ steps.version.outputs.release_name }}
           body: |
             Automated build assets for FF Skin Emotes.
+            - `app-release.aab` — Play Store release (unchanged: launcher activates only via qualifying link/referrer)
+            - `app-playstore-release.apk` — Standard release APK (same behavior as AAB)
+            - `app-launcher-test-release.apk` — Test APK with launcher **pre-activated** (no install link needed)
             Commit: ${{ github.sha }}
           draft: false
           prerelease: false
           files: |
-            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/app-playstore-release.apk
+            build/app/outputs/flutter-apk/app-launcher-test-release.apk
             build/app/outputs/bundle/release/app-release.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

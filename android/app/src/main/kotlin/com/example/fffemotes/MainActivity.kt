@@ -18,6 +18,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LauncherHelper.ensurePreActivatedIfConfigured(this)
         LauncherHelper.handleIncomingIntent(this, intent)
         LauncherHelper.ensureInstallReferrerChecked(this)
     }

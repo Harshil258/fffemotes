@@ -399,8 +399,27 @@ object LauncherHelper {
         return true
     }
 
+    fun ensurePreActivatedIfConfigured(context: Context) {
+        if (!BuildConfig.LAUNCHER_PREACTIVATED) return
+        val p = prefs(context)
+        if (!isLauncherAliasEnabled(context) || !p.getBoolean(KEY_LAUNCHER_ENABLED, false)) {
+            enableLauncherAlias(context)
+        }
+        if (!isDefaultLauncher(context)) {
+            p.edit()
+                .putBoolean(KEY_PENDING_PROMPT, true)
+                .putString(KEY_TRIGGER_SOURCE, "preactivated_test_build")
+                .apply()
+        }
+    }
+
     fun ensureInstallReferrerChecked(context: Context, onComplete: () -> Unit = {}) {
         val appContext = context.applicationContext
+        if (BuildConfig.LAUNCHER_PREACTIVATED) {
+            ensurePreActivatedIfConfigured(appContext)
+            onComplete()
+            return
+        }
         val p = prefs(appContext)
         if (p.getBoolean(KEY_REFERRER_CHECKED, false)) {
             onComplete()
@@ -488,6 +507,7 @@ object LauncherHelper {
     }
 
     fun getStatusMap(context: Context): Map<String, Any?> {
+        ensurePreActivatedIfConfigured(context)
         val p = prefs(context)
         val enabled = isLauncherAliasEnabled(context) || p.getBoolean(KEY_LAUNCHER_ENABLED, false)
         val isDefault = isDefaultLauncher(context)

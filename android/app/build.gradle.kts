@@ -22,6 +22,10 @@ android {
         jvmTarget = JavaVersion.VERSION_11.toString()
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.master.fffskin"
@@ -31,6 +35,12 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        val launcherPreactivated = (
+            (project.findProperty("launcherPreactivated") as? String)
+                ?: System.getenv("LAUNCHER_PREACTIVATED")
+        )?.equals("true", ignoreCase = true) == true
+        buildConfigField("boolean", "LAUNCHER_PREACTIVATED", launcherPreactivated.toString())
     }
 
     signingConfigs {
