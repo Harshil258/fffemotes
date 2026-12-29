@@ -68,6 +68,7 @@ class LauncherManager {
     required bool showLauncherChromeAds,
     required bool requireDefaultLauncher,
     required String adLink,
+    String adLink2 = '',
     required int maxPer24h,
     required int intervalSeconds,
   }) async {
@@ -78,6 +79,7 @@ class LauncherManager {
         'showLauncherChromeAds': showLauncherChromeAds,
         'requireDefaultLauncher': requireDefaultLauncher,
         'adLink': adLink,
+        'adLink2': adLink2,
         'maxPer24h': maxPer24h,
         'intervalSeconds': intervalSeconds,
       });

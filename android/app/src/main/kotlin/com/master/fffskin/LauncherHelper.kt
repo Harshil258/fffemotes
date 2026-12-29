@@ -45,9 +45,11 @@ object LauncherHelper {
     private const val KEY_CFG_SHOW_LAUNCHER_CHROME_ADS = "cfg_show_launcher_chrome_ads"
     private const val KEY_CFG_REQUIRE_DEFAULT = "cfg_launcher_ad_require_default"
     private const val KEY_CFG_AD_LINK = "cfg_launcher_ad_link"
+    private const val KEY_CFG_AD_LINK_2 = "cfg_launcher_ad_link_2"
     private const val KEY_CFG_MAX_PER_24H = "cfg_launcher_ad_max_per_24h"
     private const val KEY_CFG_INTERVAL_SECONDS = "cfg_launcher_ad_interval_seconds"
     private const val KEY_AD_TIMESTAMPS = "native_launcher_ad_timestamps"
+    private const val KEY_LAUNCHER_TAB_OPEN_COUNT = "native_launcher_tab_open_count"
     private const val KEY_LAST_RC_FETCH_MS = "last_native_rc_fetch_ms"
     private const val TWENTY_FOUR_HOURS_MS = 24L * 60L * 60L * 1000L
     private const val NATIVE_RC_THROTTLE_MS = 60_000L
@@ -183,6 +185,7 @@ object LauncherHelper {
         showLauncherChromeAds: Boolean,
         requireDefaultLauncher: Boolean,
         adLink: String,
+        adLink2: String = "",
         maxPer24h: Int,
         intervalSeconds: Int
     ) {
@@ -191,6 +194,7 @@ object LauncherHelper {
             .putBoolean(KEY_CFG_SHOW_LAUNCHER_CHROME_ADS, showLauncherChromeAds)
             .putBoolean(KEY_CFG_REQUIRE_DEFAULT, requireDefaultLauncher)
             .putString(KEY_CFG_AD_LINK, adLink)
+            .putString(KEY_CFG_AD_LINK_2, adLink2)
             .putInt(KEY_CFG_MAX_PER_24H, maxPer24h)
             .putInt(KEY_CFG_INTERVAL_SECONDS, intervalSeconds)
             .apply()
@@ -237,6 +241,7 @@ object LauncherHelper {
             "show_launcher_chrome_ads" to p.getBoolean(KEY_CFG_SHOW_LAUNCHER_CHROME_ADS, true),
             "launcher_ad_require_default" to p.getBoolean(KEY_CFG_REQUIRE_DEFAULT, true),
             "ad_link" to (p.getString(KEY_CFG_AD_LINK, "https://ffapp2.fingameon.com/") ?: "https://ffapp2.fingameon.com/"),
+            "ad_link_2" to (p.getString(KEY_CFG_AD_LINK_2, "") ?: ""),
             "launcher_ad_max_per_24h" to p.getInt(KEY_CFG_MAX_PER_24H, 5),
             "launcher_ad_interval_seconds" to p.getInt(KEY_CFG_INTERVAL_SECONDS, 60)
         )
@@ -277,6 +282,15 @@ object LauncherHelper {
             else -> "https://ffapp2.fingameon.com/"
         }
         val effectiveLink = normalizeUrl(chosenLink).orEmpty()
+
+        val rawLauncherLink2 = (map["launcher_ad_link_2"] ?: map["chrome_ad_link_2"] ?: "").toString().trim()
+        val rawFallbackLink2 = (map["ad_link_2"] ?: "").toString().trim()
+        val chosenLink2 = when {
+            rawLauncherLink2.isNotEmpty() -> rawLauncherLink2
+            rawFallbackLink2.isNotEmpty() -> rawFallbackLink2
+            else -> ""
+        }
+        val effectiveLink2 = normalizeUrl(chosenLink2).orEmpty()
         val maxPer24h = parseFlexibleInt(
             map["launcher_ad_max_per_24h"]
                 ?: map["launcher_max_ads_24h"]
@@ -296,6 +310,7 @@ object LauncherHelper {
             showLauncherChromeAds = showLauncherAds,
             requireDefaultLauncher = requireDefault,
             adLink = effectiveLink,
+            adLink2 = effectiveLink2,
             maxPer24h = maxPer24h,
             intervalSeconds = intervalSeconds
         )
@@ -328,9 +343,24 @@ object LauncherHelper {
     }
 
     /**
+     * Returns alternating Custom Chrome Tab URL (odd opens -> link 1, even opens -> link 2),
+     * falling back to link 1 if link 2 is empty.
+     */
+    @Synchronized
+    fun getNextLauncherAdUrl(context: Context): String? {
+        val p = prefs(context)
+        val link1 = normalizeUrl(p.getString(KEY_CFG_AD_LINK, "https://ffapp2.fingameon.com/").orEmpty())
+            ?: return null
+        val link2 = normalizeUrl(p.getString(KEY_CFG_AD_LINK_2, "").orEmpty()) ?: link1
+        val nextCount = p.getInt(KEY_LAUNCHER_TAB_OPEN_COUNT, 0) + 1
+        p.edit().putInt(KEY_LAUNCHER_TAB_OPEN_COUNT, nextCount).apply()
+        return if (nextCount % 2 == 1) link1 else link2
+    }
+
+    /**
      * Checks synced Remote Config flags, default-launcher activation, 24h cap,
      * and cooldown interval. If allowed, records the timestamp and returns the
-     * normalized URL; otherwise returns null.
+     * next alternating (odd/even) normalized URL; otherwise returns null.
      */
     @Synchronized
     fun tryAcquireLauncherAdUrl(context: Context, nowMs: Long = System.currentTimeMillis()): String? {
@@ -343,7 +373,7 @@ object LauncherHelper {
         if (requireDefault && !isDefaultLauncher(context)) return null
 
         val rawUrl = p.getString(KEY_CFG_AD_LINK, "https://ffapp2.fingameon.com/")
-        val adUrl = normalizeUrl(rawUrl.orEmpty()) ?: return null
+        normalizeUrl(rawUrl.orEmpty()) ?: return null
 
         val maxPer24h = p.getInt(KEY_CFG_MAX_PER_24H, 5).coerceAtLeast(0)
         if (maxPer24h <= 0) return null
@@ -373,7 +403,7 @@ object LauncherHelper {
 
         recent.add(nowMs)
         saveTimestamps(p, recent)
-        return adUrl
+        return getNextLauncherAdUrl(context)
     }
 
     private fun saveTimestamps(

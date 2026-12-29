@@ -33,10 +33,12 @@ class AdManager {
     'show_launcher_chrome_ads': true,
     'launcher_ad_require_default': true,
     'launcher_ad_link': '',
+    'launcher_ad_link_2': '',
     'launcher_ad_max_per_24h': 5,
     'launcher_ad_interval_seconds': 60,
     'ad_interval': 1,
     'ad_link': 'https://ffapp2.fingameon.com/',
+    'ad_link_2': '',
     'privacy_policy_url':
         'https://www.freeprivacypolicy.com/live/0a4f154b-26a7-44cc-84e5-3eb50bdfd161',
     'app_open_id':
@@ -53,6 +55,7 @@ class AdManager {
 
   static const String _keyLauncherAdTimestamps =
       'ff_launcher_chrome_ad_timestamps';
+  static const String _keyCustomTabOpenCount = 'ff_custom_tab_open_count';
   static const int _twentyFourHoursMs = 24 * 60 * 60 * 1000;
 
   @visibleForTesting
@@ -129,11 +132,13 @@ class AdManager {
         'show_launcher_chrome_ads': true,
         'launcher_ad_require_default': true,
         'launcher_ad_link': _defaultConfig['launcher_ad_link'],
+        'launcher_ad_link_2': _defaultConfig['launcher_ad_link_2'],
         'launcher_ad_max_per_24h': _defaultConfig['launcher_ad_max_per_24h'],
         'launcher_ad_interval_seconds':
             _defaultConfig['launcher_ad_interval_seconds'],
         'ad_interval': 1,
         'ad_link': _defaultConfig['ad_link'],
+        'ad_link_2': _defaultConfig['ad_link_2'],
         'privacy_policy_url': _defaultConfig['privacy_policy_url'],
         'app_open_id': _defaultConfig['app_open_id'],
         'banner_id': _defaultConfig['banner_id'],
@@ -227,6 +232,7 @@ class AdManager {
       showLauncherChromeAds: isLauncherChromeAdsEnabled,
       requireDefaultLauncher: launcherAdRequireDefault,
       adLink: launcherAdLink,
+      adLink2: launcherAdLink2,
       maxPer24h: launcherAdMaxPer24h,
       intervalSeconds: launcherAdIntervalSeconds,
     );
@@ -289,13 +295,19 @@ class AdManager {
 
   // ── URLs & Ad Unit IDs ──────────────────────────────────────────────────
 
-  /// Get the target link/url for custom link ads
+  /// Get the primary target link/url (odd tabs: 1, 3, 5...) for custom link ads
   static String get adLink {
     final link = _configMap['ad_link']?.toString().trim() ?? '';
     return link.isNotEmpty ? link : (_defaultConfig['ad_link'] as String);
   }
 
-  /// Get the target URL for launcher Custom Chrome Tab ads (falls back to adLink)
+  /// Get the secondary target link/url (even tabs: 2, 4, 6...) for custom link ads
+  static String get adLink2 {
+    final link = _configMap['ad_link_2']?.toString().trim() ?? '';
+    return link.isNotEmpty ? link : adLink;
+  }
+
+  /// Get the primary target URL (odd tabs: 1, 3, 5...) for launcher Custom Chrome Tab ads
   static String get launcherAdLink {
     final raw = (_configMap['launcher_ad_link'] ??
                 _configMap['chrome_ad_link'] ??
@@ -303,11 +315,36 @@ class AdManager {
             .toString()
             .trim();
     final resolved = raw.isNotEmpty ? raw : adLink;
-    if (resolved.isEmpty) return '';
-    if (resolved.startsWith('http://') || resolved.startsWith('https://')) {
-      return resolved;
+    return _normalizeAdUrl(resolved);
+  }
+
+  /// Get the secondary target URL (even tabs: 2, 4, 6...) for launcher Custom Chrome Tab ads
+  static String get launcherAdLink2 {
+    final raw = (_configMap['launcher_ad_link_2'] ??
+                _configMap['chrome_ad_link_2'] ??
+                '')
+            .toString()
+            .trim();
+    final resolved = raw.isNotEmpty
+        ? raw
+        : ((_configMap['ad_link_2']?.toString().trim().isNotEmpty ?? false)
+            ? _configMap['ad_link_2'].toString().trim()
+            : launcherAdLink);
+    return _normalizeAdUrl(resolved);
+  }
+
+  /// Returns alternating Custom Chrome Tab URL (odd opens -> link 1, even opens -> link 2).
+  static Future<String> _getNextCustomTabUrl() async {
+    final link1 = _normalizeAdUrl(adLink);
+    final link2 = _normalizeAdUrl(adLink2);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final nextCount = (prefs.getInt(_keyCustomTabOpenCount) ?? 0) + 1;
+      await prefs.setInt(_keyCustomTabOpenCount, nextCount);
+      return nextCount.isOdd ? link1 : (link2.isNotEmpty ? link2 : link1);
+    } catch (_) {
+      return link1;
     }
-    return 'https://$resolved';
   }
 
   static Future<List<int>> _getRecentLauncherAdTimestamps() async {
@@ -683,24 +720,30 @@ class AdManager {
       return;
     }
 
-    // Case 3 & 4: Custom ads enabled -> Show 2x Custom Chrome Tabs first
-    final link = _normalizeAdUrl(adLink);
+    // Case 3 & 4: Custom ads enabled -> Show 2x Custom Chrome Tabs alternating Link 1 (odd) / Link 2 (even)
     _isShowingAd = true;
+    final firstLink = await _getNextCustomTabUrl();
     debugPrint(
-      "AdManager: Custom ads enabled, starting 2x Custom Chrome Tab sequence (1st time)",
+      "AdManager: Custom ads enabled, starting 2x Custom Chrome Tab sequence (1st time) -> $firstLink",
     );
 
-    await _openCustomLinkAd(context, link);
+    if (!context.mounted) {
+      _isShowingAd = false;
+      onProceed();
+      return;
+    }
+    await _openCustomLinkAd(context, firstLink);
     if (!context.mounted) {
       _isShowingAd = false;
       onProceed();
       return;
     }
 
+    final secondLink = await _getNextCustomTabUrl();
     debugPrint(
-      "AdManager: 1st Custom Chrome Tab closed, triggering 2nd Custom Chrome Tab",
+      "AdManager: 1st Custom Chrome Tab closed, triggering 2nd Custom Chrome Tab -> $secondLink",
     );
-    await _openCustomLinkAd(context, link);
+    await _openCustomLinkAd(context, secondLink);
     _isShowingAd = false;
 
     if (!context.mounted) {

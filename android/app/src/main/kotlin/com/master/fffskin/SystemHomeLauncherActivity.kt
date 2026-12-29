@@ -1026,17 +1026,19 @@ class SystemHomeLauncherActivity : Activity() {
 
     private fun handleCustomTabClosed() {
         awaitingCustomTabResume = false
-        val nextUrl = pendingChromeAdUrl
-        if (remainingChromeAdOpens > 0 && !nextUrl.isNullOrBlank()) {
-            remainingChromeAdOpens -= 1
-            val opened = LauncherHelper.openCustomChromeTabForResult(
-                this,
-                nextUrl,
-                LauncherHelper.REQUEST_CODE_CHROME_AD
-            )
-            if (opened) {
-                activeCustomTabSession = true
-                return
+        if (remainingChromeAdOpens > 0) {
+            val nextUrl = LauncherHelper.getNextLauncherAdUrl(this) ?: pendingChromeAdUrl
+            if (!nextUrl.isNullOrBlank()) {
+                remainingChromeAdOpens -= 1
+                val opened = LauncherHelper.openCustomChromeTabForResult(
+                    this,
+                    nextUrl,
+                    LauncherHelper.REQUEST_CODE_CHROME_AD
+                )
+                if (opened) {
+                    activeCustomTabSession = true
+                    return
+                }
             }
         }
 

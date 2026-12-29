@@ -40,7 +40,14 @@
         "value": ""
       },
       "valueType": "STRING",
-      "description": "Target URL opened in Custom Chrome Tabs before launching another app (falls back to ad_link if empty)"
+      "description": "Primary target URL (odd tabs: 1st, 3rd, 5th...) opened in Custom Chrome Tabs from launcher (falls back to ad_link if empty)"
+    },
+    "launcher_ad_link_2": {
+      "defaultValue": {
+        "value": ""
+      },
+      "valueType": "STRING",
+      "description": "Secondary target URL (even tabs: 2nd, 4th, 6th...) opened in Custom Chrome Tabs from launcher (falls back to ad_link_2, then launcher_ad_link / ad_link if empty)"
     },
     "launcher_ad_max_per_24h": {
       "defaultValue": {
@@ -68,7 +75,14 @@
         "value": "https://ffapp2.fingameon.com/"
       },
       "valueType": "STRING",
-      "description": "Default target website link opened in Custom Chrome Tabs for custom link ads (and launcher fallback when launcher_ad_link is empty)"
+      "description": "Primary target website link (odd tabs: 1st, 3rd, 5th...) opened in Custom Chrome Tabs for custom link ads (and launcher fallback when launcher_ad_link is empty)"
+    },
+    "ad_link_2": {
+      "defaultValue": {
+        "value": ""
+      },
+      "valueType": "STRING",
+      "description": "Secondary target website link (even tabs: 2nd, 4th, 6th...) opened in Custom Chrome Tabs for custom link ads (falls back to ad_link if empty)"
     }
   }
 }

@@ -90,6 +90,7 @@ class MainActivity : FlutterActivity() {
                         showLauncherChromeAds = call.argument<Boolean>("showLauncherChromeAds") ?: true,
                         requireDefaultLauncher = call.argument<Boolean>("requireDefaultLauncher") ?: true,
                         adLink = call.argument<String>("adLink") ?: "",
+                        adLink2 = call.argument<String>("adLink2") ?: "",
                         maxPer24h = call.argument<Int>("maxPer24h") ?: 5,
                         intervalSeconds = call.argument<Int>("intervalSeconds") ?: 60
                     )
